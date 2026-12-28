@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadHgnc } from './symbols.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const IN = process.argv[2] ?? resolve(here, 'biogrid.json')
@@ -20,7 +21,25 @@ const bucket = (symbol) => {
 }
 
 const snapshot = JSON.parse(readFileSync(IN, 'utf8'))
-const { symbols, pairs } = snapshot
+const { pairs } = snapshot
+
+// BioGRID keeps some genes under names HGNC has since replaced (GBA, PARK2, ATP5B), while
+// the site uses the current ones, so a lookup for GBA1 or PRKN came back empty. File them
+// under the current name, unless BioGRID also has an entry under that name already. Where
+// two old names lead to one gene, the one with more interactions takes the name.
+const hgnc = loadHgnc()
+const taken = new Set(snapshot.symbols)
+const weight = new Array(snapshot.symbols.length).fill(0)
+for (const [a, b] of pairs) { weight[a]++; weight[b]++ }
+const claims = new Map()
+snapshot.symbols.forEach((symbol, i) => {
+  const current = hgnc && !hgnc.approvedSet.has(symbol) ? hgnc.previous[symbol] : null
+  if (!current || taken.has(current)) return
+  const claim = claims.get(current)
+  if (claim === undefined || weight[i] > weight[claim]) claims.set(current, i)
+})
+const symbols = [...snapshot.symbols]
+for (const [current, i] of claims) symbols[i] = current
 
 // Every pair is written under both of its genes, so one fetch answers one gene.
 const byGene = new Map()
@@ -62,3 +81,4 @@ writeFileSync(resolve(OUT_DIR, 'meta.json'), JSON.stringify({
 console.log(`wrote ${BUCKETS} shards + meta.json to ${OUT_DIR}`)
 console.log(`${byGene.size} genes, ${pairs.length} pairs, ${(total / 1024 / 1024).toFixed(1)} MB total, `
   + `${(total / BUCKETS / 1024).toFixed(0)} KB per shard on average (BioGRID ${snapshot.release})`)
+console.log(`${claims.size} genes filed under their current HGNC name`)

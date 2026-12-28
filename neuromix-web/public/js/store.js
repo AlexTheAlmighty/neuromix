@@ -17,6 +17,8 @@ export const store = {
   // Symbols the build rewrote to their current HGNC name, so a search for the name a
   // paper used still finds the data.
   renamed: new Map(),
+  // Names that stand for a gene family ("RPL"), not one gene.
+  families: new Set(),
   symbolCheck: null,
   articleCount: 0,
   facets: { journals: [], methods: [], tissues: [], topics: [], years: [], stats: [], assays: [], species: [] },
@@ -52,6 +54,7 @@ export async function loadDatabase() {
   store.overview = payload.overview ?? null
   store.articles = payload.articles
   store.renamed = new Map(Object.entries(payload.renamedSymbols ?? {}))
+  store.families = new Set(payload.familyNames ?? [])
   store.symbolCheck = payload.symbolCheck ?? null
   store.studies = payload.studies.map((s, i) => {
     const article = payload.articles[s.ar]
@@ -212,18 +215,108 @@ export function backgroundFor(id, reference = [], { perArticle = false } = {}) {
  */
 export const currentSymbol = (query) => (store.geneIndex.has(query) ? null : store.renamed.get(query) ?? null)
 
-/** Gene symbols matching one query term: exact hit, or every symbol containing it. */
-export function matchSymbols(query, exact) {
-  if (exact) {
-    if (store.geneIndex.has(query)) return [query]
-    const current = store.renamed.get(query)
-    return current && store.geneIndex.has(current) ? [current] : []
+/** Every name beginning with a prefix. The names are sorted, so they sit together. */
+function namesStartingWith(prefix) {
+  const names = store.geneNames
+  let low = 0
+  let high = names.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (names[mid] < prefix) low = mid + 1
+    else high = mid
   }
-  const redirect = currentSymbol(query)
-  if (redirect) return [redirect, ...store.geneNames.filter((n) => n !== redirect && n.includes(query))]
+  let end = low
+  while (end < names.length && names[end].startsWith(prefix)) end++
+  return names.slice(low, end)
+}
+
+// Some papers file a gene with a label attached: "SLC1A3 EAAT1", "APP_ABETA", "CUX1/2",
+// "RPL19.1". Those are still that gene. "SUCLG2.AS1" is an antisense gene, so it is not.
+const LABEL = /^(?:[ (_/:+]|\.\d)/
+
+/** The gene a term names in full, or null when the term is only part of a name. */
+export function geneNamed(query) {
+  const symbol = currentSymbol(query) ?? query
+  return store.geneIndex.has(symbol) && !store.families.has(symbol) ? symbol : null
+}
+
+/**
+ * Gene symbols matching one query term. A full gene name means that gene alone, so APP
+ * does not bring in APPL1. Anything else is the start of a name: KIF finds KIF1A, and IF
+ * does not. An asterisk asks for the names that start with a full gene name too (APP*).
+ */
+export function matchSymbols(query, exact) {
+  if (query.endsWith('*')) return namesStartingWith(query.replace(/\*+$/, ''))
+  if (exact) {
+    const symbol = currentSymbol(query) ?? query
+    return store.geneIndex.has(symbol) ? [symbol] : []
+  }
+  const gene = geneNamed(query)
+  if (!gene) return namesStartingWith(query)
+  return namesStartingWith(gene).filter((name) => name === gene || LABEL.test(name.slice(gene.length)))
+}
+
+/** Other genes whose names start with this gene's name, which a search for it leaves out. */
+export function longerNames(gene) {
+  const own = new Set(matchSymbols(gene, false))
+  return namesStartingWith(gene).filter((name) => !own.has(name))
+}
+
+/** Names with the term anywhere in them, to suggest when nothing starts with it. */
+export const namesContaining = (query, limit = 5) => {
   const out = []
-  for (const name of store.geneNames) if (name.includes(query)) out.push(name)
+  if (query.length < 3) return out
+  for (const name of store.geneNames) {
+    if (name.includes(query)) out.push(name)
+    if (out.length >= limit) break
+  }
   return out
+}
+
+/**
+ * One row per gene a query matched, in the order the genes were entered, and the terms
+ * that matched nothing. A gene's labelled forms count towards the gene.
+ */
+export function genesFound(queries, { exact = false } = {}) {
+  const found = new Map()
+  const missing = []
+  for (const query of queries) {
+    const symbols = matchSymbols(query, exact)
+    if (!symbols.length) { missing.push(query); continue }
+    const whole = !query.endsWith('*') && (exact || geneNamed(query))
+    const rows = whole ? [symbols] : symbols.map((symbol) => [symbol])
+    for (const forms of rows) {
+      const gene = forms[0]
+      if (found.has(gene)) continue
+      const hits = hitsFor(forms)
+      const up = hits.filter((h) => h.study.direction === 'up').length
+      const down = hits.filter((h) => h.study.direction === 'down').length
+      found.set(gene, {
+        gene,
+        forms,
+        whole: Boolean(whole),
+        lists: hits.length,
+        articles: new Set(hits.map((h) => h.study.article)).size,
+        bestRank: Math.min(...hits.map((h) => h.rank)),
+        up,
+        down,
+        neutral: hits.length - up - down,
+      })
+    }
+  }
+  return { found: [...found.values()], missing }
+}
+
+// The lists holding a gene under any of its forms, each list once, at its best rank there.
+function hitsFor(forms) {
+  const best = new Map()
+  for (const symbol of forms) {
+    for (const posting of store.geneIndex.get(symbol) ?? []) {
+      const { studyIndex, rank } = decode(posting)
+      if (!best.has(studyIndex) || rank < best.get(studyIndex)) best.set(studyIndex, rank)
+    }
+  }
+  return [...best].map(([studyIndex, rank]) => ({ study: store.studies[studyIndex], rank }))
 }
 
 export function suggestGenes(prefix, limit = 8) {
@@ -322,14 +415,9 @@ export function summariseHits(hits) {
  * Everything about one gene in one object: where it ranks, which way it moves,
  * and which topics it belongs to.
  */
-export function geneProfile(gene) {
-  const postings = store.geneIndex.get(gene)
-  if (!postings) return null
-  const hits = postings.map((p) => {
-    const { studyIndex, rank } = decode(p)
-    const study = store.studies[studyIndex]
-    return { study, rank, percentile: rank / study.size }
-  })
+export function geneProfile(gene, forms = [gene]) {
+  const hits = hitsFor(forms).map((h) => ({ ...h, percentile: h.rank / h.study.size }))
+  if (!hits.length) return null
   const up = hits.filter((h) => h.study.direction === 'up').length
   const down = hits.filter((h) => h.study.direction === 'down').length
   const percentiles = hits.map((h) => h.percentile).sort((a, b) => a - b)

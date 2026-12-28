@@ -2,11 +2,11 @@
 // co-occur with them across the lists that contain them.
 import {
   store, parseGeneQuery, searchGenes, summariseHits, coOccurringGenes, suggestGenes, geneProfile,
-  currentSymbol,
+  currentSymbol, genesFound, geneNamed, matchSymbols, longerNames, namesContaining,
 } from '../store.js'
-import { el, clear, fmt, pct, sci, escapeHtml, DataTable, toast, debounce } from '../ui.js'
+import { el, clear, fmt, pct, sci, escapeHtml, DataTable, debounce, siteLink } from '../ui.js'
 import { on } from '../bus.js'
-import { geneSummary, interactions, stringInteractions } from '../api.js'
+import { geneSummary, interactions, stringInteractions, genesCalled } from '../api.js'
 import { openStudy, studyLinkButton, articleLink, directionChip } from './shared.js'
 
 const EXAMPLES = [
@@ -19,6 +19,7 @@ let input
 let exactBox
 let results
 let interactionBox
+let searchNote
 let mounted = false
 
 export function mount(root) {
@@ -36,6 +37,14 @@ export function mount(root) {
     for (const gene of suggestGenes(last)) suggestions.append(el('option', { value: gene }))
   }, 140))
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch() })
+  // A one-line box may drop line breaks when a spreadsheet column is pasted, which would run
+  // the genes together, so they are turned into commas first.
+  input.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text') ?? ''
+    if (!/[\r\n]/.test(text.trim())) return
+    e.preventDefault()
+    input.setRangeText(parseGeneQuery(text).join(', '), input.selectionStart, input.selectionEnd, 'end')
+  })
 
   exactBox = el('input', { type: 'checkbox', id: 'exact-match' })
 
@@ -43,11 +52,24 @@ export function mount(root) {
     el('div', { class: 'panel-body' }, [
       el('div', { class: 'section-title' }, [el('h2', { text: 'Search' })]),
       el('p', { class: 'hint', style: 'margin-bottom:12px' }, [
-        'Search every ranked gene list in NeurOmix. Separate multiple genes with commas.',
+        'Search every ranked gene list in NeurOmix. Separate multiple genes with commas, spaces, '
+        + 'semicolons or line breaks.',
       ]),
-      el('label', { class: 'field', for: 'gene-input' }, [el('span', { text: 'Gene symbols' }), input, suggestions]),
-      el('label', { class: 'check', for: 'exact-match' }, [
-        exactBox, 'Exact match only',
+      el('label', { class: 'field', for: 'gene-input' }, [el('span', { text: 'Genes' }), input, suggestions]),
+      searchNote = el('p', { class: 'form-error', role: 'alert', hidden: true }),
+      el('div', { class: 'btn-row', style: 'justify-content:space-between; margin-bottom:12px' }, [
+        el('label', { class: 'check', for: 'exact-match', style: 'margin:0' }, [
+          exactBox, 'Exact match only',
+        ]),
+        el('button', {
+          class: 'btn btn-sm btn-ghost', type: 'button',
+          onclick: () => {
+            input.value = ''
+            clear(suggestions)
+            searchNote.hidden = true
+            input.focus()
+          },
+        }, ['Clear']),
       ]),
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn btn-primary', type: 'button', onclick: () => runSearch() }, ['Search database']),
@@ -56,23 +78,25 @@ export function mount(root) {
       el('hr', { class: 'divider' }),
       el('div', { class: 'section-title' }, [el('h2', { text: 'Protein interactions' })]),
       el('p', { class: 'hint', style: 'margin-bottom:10px' }, [
-        'Partners for a single gene symbol: curated experimental evidence from BioGRID, '
-        + 'or scored associations from STRING.',
+        'Proteins that interact with a single gene: experimental evidence from ',
+        siteLink('https://thebiogrid.org', 'BioGRID'),
+        ', or scored associations from ',
+        siteLink('https://string-db.org', 'STRING'),
+        '.',
       ]),
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn', type: 'button', onclick: () => fetchInteractions('biogrid') }, ['Fetch from BioGRID']),
         el('button', { class: 'btn', type: 'button', onclick: () => fetchInteractions('string') }, ['Fetch from STRING']),
       ]),
-      interactionBox = el('div', { style: 'margin-top:12px' }),
+      interactionBox = el('div', { style: 'margin-top:12px', role: 'status' }),
       el('details', { style: 'margin-top:12px' }, [
         el('summary', { class: 'hint', style: 'cursor:pointer', text: 'How the two sources differ' }),
         el('p', { class: 'hint', style: 'margin-top:8px' }, [
-          'BioGRID curates only direct experimental evidence, read from a snapshot bundled with this '
-          + 'site: physical counts the experiments supporting each pair, publications the '
-          + 'distinct papers reporting one. STRING is queried live and combines several lines of '
-          + 'evidence (experimental, co-expression, text mining) into one likelihood between 0 and 1, '
-          + 'so it reaches further but includes predicted associations. Every partner either source '
-          + 'holds is shown.',
+          'BioGRID lists interactions reported in published experiments. "Physical" is the number of '
+          + 'experiments that found the two proteins interacting, and "Publications" is the number of '
+          + 'papers. STRING also uses other evidence, such as co-expression and text mining, and gives '
+          + 'each association a confidence score from 0 to 1. It covers more proteins, but some of its '
+          + 'associations are predictions.',
         ]),
       ]),
     ]),
@@ -253,11 +277,14 @@ const stat = (label, value, sub) => el('div', { class: 'stat' }, [
 
 function readQuery() {
   const genes = parseGeneQuery(input.value)
+  searchNote.hidden = genes.length > 0
   if (!genes.length) {
-    toast('Enter at least one gene symbol', { error: true })
+    searchNote.textContent = 'Enter at least one gene.'
     input.focus()
     return null
   }
+  // A message about an earlier interaction lookup is out of date once the search changes.
+  if (interactionBox.querySelector('.form-error')) clear(interactionBox)
   return genes
 }
 
@@ -272,13 +299,11 @@ function renderSearch(genes) {
 
   const exact = exactBox.checked
   const hits = searchGenes(genes, { exact })
+  const { found, missing } = genesFound(genes, { exact })
   clear(results)
 
   if (!hits.length) {
-    results.append(el('div', { class: 'empty' }, [
-      el('h3', { text: 'No gene lists contain that query' }),
-      el('p', { text: `${genes.join(', ')} was not found${exact ? ' as an exact symbol' : ''}. Try turning exact match off, or check the symbol.` }),
-    ]))
+    results.append(nothingFound(genes, exact))
     return
   }
 
@@ -288,23 +313,30 @@ function renderSearch(genes) {
     results.append(el('div', { class: 'callout', style: 'margin-bottom:14px' }, [
       redirects.map(([from, to]) => `${from} is now ${to}`).join(', '),
       '. HGNC has retired ',
-      redirects.length > 1 ? 'those symbols' : 'that symbol',
+      redirects.length > 1 ? 'those names' : 'that name',
       ', so the results below are for the current name. Papers that used the old name are still included.',
     ]))
   }
 
-  // One queried symbol means we can lead with the profile rather than raw rows.
-  const matched = [...new Set(hits.map((h) => h.gene))]
-  if (matched.length === 1) results.append(profileCard(geneProfile(matched[0])))
+  if (missing.length) results.append(notFound(missing))
+
+  // One gene means we can lead with the profile rather than raw rows.
+  const only = found.length === 1 ? found[0] : null
+  if (only) results.append(profileCard(geneProfile(only.gene, only.forms)))
 
   const s = summariseHits(hits)
   results.append(el('div', { class: 'stats' }, [
     stat('Gene lists', fmt(s.studies), `${fmt(s.hits)} ranked entries`),
     stat('Articles', fmt(s.articles)),
-    stat('Symbols matched', fmt(s.genes), exact ? 'exact match' : 'partial match'),
-    stat('Best rank', `#${fmt(s.bestRank)}`),
-    stat('Direction', `${fmt(s.up)} up / ${fmt(s.down)} down`, `${fmt(s.studies - s.up - s.down)} not directional`),
+    stat('Genes found', fmt(found.length), foundFrom(genes, found)),
+    // For several genes these would not say which gene they describe. The table below does.
+    only && stat('Best rank', `#${fmt(s.bestRank)}`),
+    only && stat('Direction', `${fmt(s.up)} up / ${fmt(s.down)} down`, `${fmt(s.studies - s.up - s.down)} not directional`),
   ]))
+
+  const longer = only?.whole && !exact ? longerNames(only.gene) : []
+  if (longer.length) results.append(alsoStartingWith(only.gene, longer))
+  if (!only) results.append(searchSummary(found))
 
   const table = new DataTable({
     rows: hits,
@@ -335,21 +367,124 @@ function renderSearch(genes) {
   results.append(table.node)
 }
 
+// What the number of genes found is out of.
+function foundFrom(genes, found) {
+  if (found.every((f) => f.whole)) return `of ${fmt(genes.length)} entered`
+  return genes.length === 1 ? `starting with ${genes[0].replace(/\*+$/, '')}` : `from ${fmt(genes.length)} entered`
+}
+
+// Search one gene on its own. A name with a space in it cannot be typed as one gene.
+const geneButton = (gene, onclick = () => { input.value = gene; runSearch() }) => (/[\s,;]/.test(gene)
+  ? el('span', { text: gene })
+  : el('button', { class: 'cell-link', type: 'button', onclick }, [gene]))
+
+const separated = (nodes) => nodes.flatMap((node, i) => (i ? [', ', node] : [node]))
+
+// The results gene by gene, folded away until someone opens it.
+function searchSummary(found) {
+  const count = (key, label) => ({
+    key, label, className: 'num', sortValue: (r) => r[key], render: (r) => fmt(r[key]),
+  })
+  const table = new DataTable({
+    rows: found,
+    searchable: false,
+    exportable: false,
+    maxHeight: '316px',
+    caption: 'Results for each gene. Select a gene to search for it alone.',
+    columns: [
+      { key: 'gene', label: 'Gene', className: 'gene', sortValue: (r) => r.gene, render: (r) => geneButton(r.gene) },
+      count('lists', 'Gene lists'),
+      count('articles', 'Articles'),
+      {
+        key: 'bestRank', label: 'Best rank', className: 'num', sortValue: (r) => r.bestRank,
+        render: (r) => `#${fmt(r.bestRank)}`,
+      },
+      count('up', 'Up'),
+      count('down', 'Down'),
+      count('neutral', 'Not directional'),
+    ],
+  })
+  return el('details', { class: 'panel tool-group search-summary' }, [
+    el('summary', {}, [
+      el('h3', { text: 'Search summary' }),
+      el('span', { class: 'tool-count', text: `${fmt(found.length)} genes` }),
+    ]),
+    table.node,
+  ])
+}
+
+const LONGER_SHOWN = 8
+
+function alsoStartingWith(gene, longer) {
+  return el('p', { class: 'hint', style: 'margin:0 0 14px' }, [
+    `Not included: ${fmt(longer.length)} other gene${longer.length === 1 ? '' : 's'} starting with ${gene} (`,
+    ...separated(longer.slice(0, LONGER_SHOWN).map((name) => geneButton(name))),
+    longer.length > LONGER_SHOWN ? ', …' : '',
+    '). ',
+    el('button', {
+      class: 'cell-link', type: 'button', onclick: () => { input.value = `${gene}*`; runSearch() },
+    }, ['Include them']),
+  ])
+}
+
+function notFound(missing) {
+  return el('div', { class: 'callout', style: 'margin-bottom:14px' }, [
+    el('strong', { text: missing.length === 1 ? '1 gene not found: ' : `${fmt(missing.length)} genes not found: ` }),
+    missing.join(', '),
+    suggestions(missing),
+  ])
+}
+
+function nothingFound(genes, exact) {
+  return el('div', { class: 'empty' }, [
+    el('h3', { text: genes.length === 1 ? `${genes[0]} was not found` : 'None of those genes were found' }),
+    el('p', {
+      text: exact
+        ? 'No gene list contains it under exactly that name. Try turning exact match off, or check the spelling.'
+        : 'No gene in NeurOmix has that name or starts with it. Check the spelling, or try another name for the gene.',
+    }),
+    suggestions(genes),
+  ])
+}
+
+// Genes a term that found nothing may have meant: one it is another name for, or else ones
+// with the term inside their name. Choosing one puts it in the search in the term's place.
+function suggestions(missing) {
+  const host = el('div')
+  const swap = (term, gene) => geneButton(gene, () => {
+    input.value = parseGeneQuery(input.value).map((g) => (g === term ? gene : g)).join(', ')
+    runSearch()
+  })
+  const add = (term, says, genes) => host.append(el('div', { class: 'hint', style: 'margin-top:4px' }, [
+    `${term} ${says} `, ...separated(genes.map((gene) => swap(term, gene))), '.',
+  ]))
+  Promise.all(missing.map(async (term) => {
+    const known = (await genesCalled(term).catch(() => [])).filter((gene) => store.geneIndex.has(gene))
+    return { term, known, inside: known.length ? [] : namesContaining(term) }
+  })).then((terms) => {
+    for (const { term, known, inside } of terms) {
+      if (known.length) add(term, known.length === 1 ? 'is another name for' : 'is another name for several genes:', known)
+      else if (inside.length) add(term, 'is part of the name of', inside)
+    }
+  })
+  return host
+}
+
 function runCoOccurrence() {
   const genes = readQuery()
   if (!genes) return
   syncHash()
 
-  const { seedStudies, seedArticles, rows } = coOccurringGenes(genes, { exact: exactBox.checked })
+  const exact = exactBox.checked
+  const { seedStudies, seedArticles, rows } = coOccurringGenes(genes, { exact })
   clear(results)
 
   if (!seedStudies) {
-    results.append(el('div', { class: 'empty' }, [
-      el('h3', { text: 'No gene lists contain that query' }),
-      el('p', { text: 'Co-occurrence needs at least one list containing the searched gene.' }),
-    ]))
+    results.append(nothingFound(genes, exact))
     return
   }
+  const { missing } = genesFound(genes, { exact })
+  if (missing.length) results.append(notFound(missing))
   if (!rows.length) {
     results.append(el('div', { class: 'empty' }, [
       el('h3', { text: 'No genes co-occur in two or more lists' }),
@@ -439,32 +574,66 @@ function runCoOccurrence() {
   results.append(table.node)
 }
 
-async function fetchInteractions(source) {
-  const genes = parseGeneQuery(input.value)
-  if (genes.length !== 1) {
-    toast('Interaction lookup takes exactly one gene symbol', { error: true })
-    return
-  }
+// The one gene a term stands for, or the genes to choose from when it stands for several.
+// A lookup needs a whole name: STRING takes "KIF" for the hair protein TCHH.
+async function geneToLookUp(term) {
+  const gene = geneNamed(term)
+  if (gene) return { gene, also: gene === term ? '' : term }
+  // A human gene that no NeurOmix list contains can still have partners.
+  if ((await interactions(term)).partners.length) return { gene: term }
+  const starting = matchSymbols(term, false)
+  if (starting.length) return { choices: starting, why: `${term} is the start of ${fmt(starting.length)} gene name${starting.length === 1 ? '' : 's'}, not a full name.` }
+  const known = await genesCalled(term).catch(() => [])
+  if (known.length > 1) return { choices: known, why: `${term} is another name for several genes.` }
+  return known.length ? { gene: known[0], also: term } : { gene: term }
+}
+
+const CHOICES_SHOWN = 12
+
+async function fetchInteractions(source, chosen) {
   const sourceName = source === 'string' ? 'STRING' : 'BioGRID'
+  const say = (message) => {
+    clear(interactionBox)
+    interactionBox.append(el('p', { class: 'form-error' }, message))
+  }
+  // Choosing here looks one gene up without disturbing the search box.
+  const choose = (why, choices) => say([
+    `${why} Choose one: `,
+    ...separated(choices.filter((g) => /^[A-Z0-9-]+$/.test(g)).slice(0, CHOICES_SHOWN)
+      .map((g) => geneButton(g, () => fetchInteractions(source, g)))),
+    choices.length > CHOICES_SHOWN ? ', …' : '',
+  ])
+
+  const genes = chosen ? [chosen] : parseGeneQuery(input.value)
+  if (!genes.length) return say('Enter a gene in the search box first.')
+  if (genes.length > 1) return choose(`${sourceName} looks up one gene at a time, and you entered ${fmt(genes.length)}.`, genes)
+
   clear(interactionBox)
   interactionBox.append(el('div', { class: 'loading-row' }, [
     el('div', { class: 'spinner' }), el('span', { text: `Looking up ${sourceName} partners for ${genes[0]}` }),
   ]))
 
   try {
-    const body = source === 'string' ? await stringInteractions(genes[0]) : await interactions(genes[0])
+    const { gene, also, choices, why } = await geneToLookUp(genes[0].replace(/\*+$/, ''))
+    if (choices) return choose(why, choices)
+    const body = source === 'string' ? await stringInteractions(gene) : await interactions(gene)
     const rows = body.partners
     if (source === 'string') rows.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
 
     clear(interactionBox)
+    if (body.other) {
+      return say(`STRING has no entry for ${gene}. Its closest match is ${body.other}, a different gene, so no partners are shown.`)
+    }
     if (!rows.length) {
-      interactionBox.append(el('p', { class: 'hint', text: `${sourceName} holds no interaction partners for ${genes[0]}.` }))
+      interactionBox.append(el('p', { class: 'hint', text: `${sourceName} holds no interaction partners for ${gene}.` }))
       return
     }
-    const inNeurOmix = (gene) => store.geneIndex.has(gene)
+    const inNeurOmix = (name) => store.geneIndex.has(currentSymbol(name) ?? name)
     const release = source === 'string' ? 'STRING' : `BioGRID ${body.release}`
+    const older = body.stringName && body.stringName.toUpperCase() !== gene ? ` STRING calls this gene ${body.stringName}.` : ''
     interactionBox.append(el('p', { class: 'hint', style: 'margin-bottom:6px' }, [
-      `${fmt(rows.length)} partners in ${release}. Bold symbols also appear somewhere in NeurOmix.`,
+      also ? `${also} is another name for ${gene}. ` : '',
+      `${fmt(rows.length)} partners for ${gene} in ${release}.${older} Names in bold also appear somewhere in NeurOmix.`,
     ]))
     const numCols = source === 'string'
       ? [['Score', (r) => (r.score === null ? 'n/a' : r.score.toFixed(3))]]
@@ -489,8 +658,6 @@ async function fetchInteractions(source) {
     ]))
     interactionBox.append(wrap)
   } catch (err) {
-    clear(interactionBox)
-    interactionBox.append(el('p', { class: 'hint', text: err.message }))
-    toast(err.message, { error: true })
+    say(err.message)
   }
 }

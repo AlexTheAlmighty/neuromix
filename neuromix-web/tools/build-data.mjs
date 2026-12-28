@@ -205,6 +205,10 @@ function buildOverview(studies, articles) {
     const lists = studies.filter((s) => s.tg.includes(topic))
     return [topic, lists.length, new Set(lists.map((s) => s.ar)).size]
   }).sort(byCount)
+  // About half the lists are not about a disease named above. Leaving them out made the
+  // chart, and so the database, look as if it covered nothing else.
+  const rest = studies.filter((s) => !s.tg.some((topic) => DISEASE_TOPICS.includes(topic)))
+  diseases.push(['Other or non-disease', rest.length, new Set(rest.map((s) => s.ar)).size])
 
   const keyTerms = KEY_TERMS
     .map(([term, re_]) => [term, articles.filter((a) => re_.test(`${a.t} ${a.a}`)).length])
@@ -397,10 +401,19 @@ const symbolReport = {
     .sort((a, b) => b.entries - a.entries),
 }
 
+// Names HGNC does not approve that other names begin with, such as "RPL" or "HBA". A few
+// papers list these as if they were genes. Typed into the search box they mean the family,
+// so the site treats them as the start of a name rather than as one gene.
+const sortedNames = [...uniqueGenes].sort()
+const familyNames = hgnc
+  ? sortedNames.filter((name, i) => !hgnc.approvedSet.has(name) && sortedNames[i + 1]?.startsWith(name))
+  : []
+
 const payload = {
   generated: new Date().toISOString().slice(0, 10),
   // Every symbol this build rewrote, so a search for the old name still finds the data.
   renamedSymbols: Object.fromEntries(renamedInPlace),
+  familyNames,
   symbolCheck: {
     hgncRetrieved: symbolReport.hgncRetrieved,
     approved: symbolReport.summary.approved.symbols,
@@ -434,6 +447,16 @@ console.log(`protein groups split out ${groupMembers} extra searchable symbols`)
 
 const REPORT = resolve(dirname(OUT), 'symbol-report.json')
 writeFileSync(REPORT, JSON.stringify(symbolReport, null, 1))
+
+// Other names for each gene, from HGNC. The site fetches this only when it needs it: to
+// suggest the gene behind a name that was not found (TAU is MAPT), and to tell whether the
+// protein STRING answers with is the gene that was asked for.
+if (hgnc) {
+  const NAMES = resolve(dirname(OUT), 'gene-names.json')
+  writeFileSync(NAMES, JSON.stringify({
+    ...hgnc.aliasAmbiguous, ...hgnc.alias, ...hgnc.previousAmbiguous, ...hgnc.previous,
+  }))
+}
 
 const s = symbolReport.summary
 console.log('\n--- gene symbols against HGNC'

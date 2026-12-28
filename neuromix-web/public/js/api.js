@@ -16,7 +16,7 @@ const cleanGenes = (list) =>
 
 const cleanSymbol = (gene) => {
   const symbol = String(gene ?? '').trim().toUpperCase()
-  if (!/^[A-Z0-9][A-Z0-9._-]{0,24}$/.test(symbol)) throw new Error('Enter a single gene symbol')
+  if (!/^[A-Z0-9][A-Z0-9._-]{0,24}$/.test(symbol)) throw new Error('Enter a single gene')
   return symbol
 }
 
@@ -142,24 +142,50 @@ export async function interactions(gene) {
   }
 }
 
-/** Live STRING lookup, every partner STRING holds, sorted by the caller. */
+// Every other name HGNC lists for a gene, fetched the first time something needs it.
+let namesFile = null
+const plainName = (name) => name.replace(/-/g, '')
+const geneNames = () => (namesFile ??= fetch('/data/gene-names.json')
+  .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+  .then((names) => ({ names, plain: new Map(Object.keys(names).map((name) => [plainName(name), name])) }))
+  .catch((err) => { namesFile = null; throw err }))
+
+/** The genes that go by an old or informal name. Hyphens do not count: TDP43 is TDP-43. */
+export async function genesCalled(name) {
+  const { names, plain } = await geneNames()
+  return [].concat(names[name] ?? names[plain.get(plainName(name))] ?? [])
+}
+
+const sameGene = async (a, b) => a === b
+  || (await genesCalled(a)).includes(b)
+  || (await genesCalled(b)).includes(a)
+
+/**
+ * Live STRING lookup, every partner STRING holds, sorted by the caller. STRING answers with
+ * its own name for the protein, which can be an older one (GBA for GBA1). It can also be a
+ * different gene: it answers VEGFA with COL18A1. "other" names that gene, and no partners
+ * are returned, because they would not be partners of the gene that was asked for.
+ */
 export async function stringInteractions(gene) {
   const symbol = cleanSymbol(gene)
   const mapped = await fetch(`${STRING}/get_string_ids?identifiers=${encodeURIComponent(symbol)}&species=9606&limit=1`)
   if (!mapped.ok) throw new Error(`STRING lookup failed (HTTP ${mapped.status})`)
   const ids = await mapped.json()
   if (!ids.length) return { gene: symbol, partners: [] }
+  const { stringId, preferredName } = ids[0]
+  if (!(await sameGene(symbol, preferredName.toUpperCase()))) return { gene: symbol, other: preferredName, partners: [] }
 
   // required_score=1 asks for everything STRING holds (it stores nothing below 150
   // anyway) and the explicit limit defeats STRING's default of 10 partners; left
   // out, STRING would apply its own cutoff of 400.
-  const res = await fetch(`${STRING}/interaction_partners?identifiers=${encodeURIComponent(ids[0].stringId)}&species=9606&required_score=1&limit=100000`)
+  const res = await fetch(`${STRING}/interaction_partners?identifiers=${encodeURIComponent(stringId)}&species=9606&required_score=1&limit=100000`)
   if (!res.ok) throw new Error(`STRING interaction lookup failed (HTTP ${res.status})`)
   const partners = await res.json()
   return {
     gene: symbol,
+    stringName: preferredName,
     partners: partners
-      .map((p) => ({ partner: p.preferredName_A === symbol ? p.preferredName_B : p.preferredName_A, score: Number(p.score) }))
+      .map((p) => ({ partner: p.stringId_A === stringId ? p.preferredName_B : p.preferredName_A, score: Number(p.score) }))
       .filter((p) => p.partner),
   }
 }

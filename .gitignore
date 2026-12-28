@@ -8,6 +8,9 @@ neuromix-web/public/data/neuromix.json
 # is readable at /data/symbol-report.json after a deploy.
 neuromix-web/public/data/symbol-report.json
 
+# Other names for each gene, taken from tools/hgnc.json by the same build.
+neuromix-web/public/data/gene-names.json
+
 # Sharded from the committed tools/biogrid.json by neuromix-web/tools/build-biogrid.mjs.
 neuromix-web/public/data/biogrid/
 

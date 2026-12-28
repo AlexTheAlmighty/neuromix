@@ -1,7 +1,8 @@
 // About: what the database is, how to read the results, and the downloads.
 import { store } from '../store.js'
-import { el, fmt, downloadCsv, toast } from '../ui.js'
+import { el, fmt, downloadCsv, toast, siteLink } from '../ui.js'
 import { barChart, columnChart } from '../charts.js'
+import { LIBRARIES } from './lists.js'
 
 let mounted = false
 
@@ -21,7 +22,7 @@ export function mount(root) {
     tile('Articles', fmt(s.articles)),
     tile('Journals', fmt(s.journals)),
     tile('Gene entries', fmt(s.geneEntries)),
-    tile('Unique gene symbols', fmt(s.uniqueGenes)),
+    tile('Unique genes', fmt(s.uniqueGenes)),
   ]))
   if (store.generated) {
     const built = new Date(`${store.generated}T00:00:00Z`)
@@ -44,17 +45,29 @@ export function mount(root) {
           + 'or correlation coefficient. This means a gene\'s position within a list retains its biological '
           + 'meaning from the original experiment.',
       }),
-      el('p', {
-        text: 'Every gene symbol is checked against HGNC when the database is built. Retired symbols are '
-          + 'updated to their current names where the mapping is unambiguous, and searching for the name a '
-          + 'paper used still finds the data.',
-      }),
+      el('p', {}, [
+        'Every gene symbol is checked against the ',
+        siteLink('https://www.genenames.org', 'HUGO Gene Nomenclature Committee (HGNC)'),
+        ' list when the database is built. Retired symbols are updated to their current names where the '
+        + 'mapping is unambiguous, and searching for the name a paper used still finds the data.',
+      ]),
+      el('p', {}, [
+        'NeurOmix has two analysis pages. ',
+        el('a', { href: '#/genes', text: 'Gene analysis' }),
+        ' is the main way to access the datasets: enter one or more genes to find every experiment that '
+        + 'identified them. ',
+        el('a', { href: '#/lists', text: 'Gene list analysis' }),
+        ' works with a whole gene list, either one from NeurOmix or your own. It compares the list with '
+        + 'every other list in the database, or tests it for shared functions, pathways and cell types.',
+      ]),
 
       el('h2', { text: 'Gene analysis' }),
       el('p', {
-        text: 'Search for a single gene or enter multiple genes separated by commas. NeurOmix searches across '
-          + 'all curated experiments and returns every gene list containing the queried gene. Each result '
-          + 'represents one gene to experiment match and includes:',
+        text: 'Search for a single gene, or enter multiple genes separated by commas, spaces, semicolons or '
+          + 'line breaks. NeurOmix searches across all curated experiments and returns every gene list '
+          + 'containing the queried genes. A search for several genes also summarises the results for each '
+          + 'gene and names any genes that were not found. Each result represents one gene to experiment '
+          + 'match and includes:',
       }),
       el('ul', {}, [
         el('li', {}, [el('strong', { text: 'Article' }), ': links directly to the original publication.']),
@@ -63,11 +76,18 @@ export function mount(root) {
         el('li', {}, [el('strong', { text: 'Direction' }), ': gene lists representing upregulated or downregulated genes are visually labelled.']),
         el('li', {}, [el('strong', { text: 'Co-occurring genes' }), ': identifies genes that repeatedly appear in the same curated gene lists as the queried gene.']),
       ]),
-      el('p', {
-        text: 'Exact match restricts the search to the gene symbol entered. When exact matching is disabled, '
-          + 'partial symbols are also returned; for example, searching KIF can retrieve KIF1A, KIF5B, and '
-          + 'other symbols containing those characters.',
-      }),
+      el('h3', { text: 'Protein interactions' }),
+      el('p', {}, [
+        'For a single gene, the gene analysis page can also list the proteins that interact with it, using two '
+        + 'public databases. ',
+        siteLink('https://thebiogrid.org', 'BioGRID'),
+        ' collects interactions reported in published experiments, and NeurOmix shows how many experiments and '
+        + 'publications support each one. ',
+        siteLink('https://string-db.org', 'STRING'),
+        ' combines experimental results with other evidence, such as co-expression and text mining, and gives '
+        + 'each association a confidence score from 0 to 1. STRING covers more proteins, but some of its '
+        + 'associations are predictions rather than direct observations.',
+      ]),
 
       el('h2', { text: 'Gene list analysis' }),
       el('p', {
@@ -79,24 +99,14 @@ export function mount(root) {
           + 'experiments by the number of shared genes, and identifies which genes from the input list occur '
           + 'most broadly across the database.',
       }),
-      el('p', {
-        text: 'Gene lists can also be analysed using Enrichr. NeurOmix submits the selected genes to the chosen '
-          + 'Enrichr library and returns enriched terms, associated genes, statistical results, and a graphical '
-          + 'summary of the strongest hits ranked by combined score and shaded by adjusted p value.',
-      }),
-
-      el('h2', { text: 'Protein interactions' }),
-      el('p', {
-        text: 'The gene analysis page can look up protein interaction partners of a selected gene from two '
-          + 'sources, side by side. BioGRID is read from a snapshot bundled with this site, so lookups are '
-          + 'instant and work offline: every experimentally observed human interaction is shown, with the '
-          + 'number of physical experiments and the number of distinct publications supporting '
-          + 'each pair. BioGRID curates only direct experimental evidence, so it contains nothing predicted '
-          + 'or text mined. STRING is queried live and integrates several forms of evidence, including '
-          + 'experimental data, co-expression, database annotations, and text mining, into a confidence '
-          + 'score ranging from 0 to 1, so it reaches further but includes predicted associations. Every '
-          + 'partner either source holds is shown.',
-      }),
+      el('p', {}, [
+        'Gene lists can also be analysed using ',
+        siteLink('https://maayanlab.cloud/Enrichr/', 'Enrichr'),
+        '. NeurOmix submits the selected genes to the chosen Enrichr library and returns enriched terms, '
+        + 'associated genes, statistical results, and a graphical summary of the strongest hits ranked by '
+        + 'combined score and shaded by adjusted p value.',
+      ]),
+      librarySources(),
 
       el('h2', { text: 'Downloads' }),
       el('p', { text: 'NeurOmix data are available for download in several formats:' }),
@@ -118,9 +128,9 @@ export function mount(root) {
           + 'NeurOmix alone. Additional analyses use external resources:',
       }),
       el('ul', {}, [
-        el('li', {}, [el('strong', { text: 'Enrichment analysis' }), ': Enrichr (maayanlab.cloud)']),
-        el('li', {}, [el('strong', { text: 'Protein interaction data' }), ': BioGRID (thebiogrid.org) and STRING (string-db.org)']),
-        el('li', {}, [el('strong', { text: 'Gene summaries' }), ': NCBI Gene']),
+        el('li', {}, [el('strong', { text: 'Enrichment analysis' }), ': ', siteLink('https://maayanlab.cloud/Enrichr/', 'Enrichr')]),
+        el('li', {}, [el('strong', { text: 'Protein interaction data' }), ': ', siteLink('https://thebiogrid.org', 'BioGRID'), ' and ', siteLink('https://string-db.org', 'STRING')]),
+        el('li', {}, [el('strong', { text: 'Gene summaries' }), ': ', siteLink('https://www.ncbi.nlm.nih.gov/gene/', 'NCBI Gene')]),
       ]),
       el('p', {
         text: 'NeurOmix is intended to make these distributed experimental results easier to explore while '
@@ -136,6 +146,18 @@ const tile = (label, value) => el('div', { class: 'stat' }, [
   el('div', { class: 'label', text: label }),
   el('div', { class: 'value', text: value }),
 ])
+
+// Where each enrichment library comes from, for reading about one before running it.
+function librarySources() {
+  const items = LIBRARIES.flatMap((group) => group.items)
+  return el('details', { class: 'chart-table', style: 'margin-bottom:12px' }, [
+    el('summary', { text: `The ${items.length} Enrichr libraries and their sources` }),
+    ...LIBRARIES.flatMap((group) => [
+      el('h3', { text: group.group }),
+      el('ul', {}, group.items.map(([label, , blurb, , , page]) => el('li', {}, [siteLink(page, label), `: ${blurb}`]))),
+    ]),
+  ])
+}
 
 /* ---------- database statistics ---------- */
 

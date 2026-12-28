@@ -1,4 +1,4 @@
-// Small DOM toolkit: element helper, sortable/paged table, drawer, toasts, exports.
+// Small DOM toolkit: element helper, sortable table, drawer, toasts, exports.
 
 export function el(tag, props = {}, children = []) {
   const node = document.createElement(tag)
@@ -18,6 +18,9 @@ export function el(tag, props = {}, children = []) {
   }
   return node
 }
+
+/** A link to another website, which opens in its own tab. */
+export const siteLink = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', text })
 
 export const clear = (node) => { while (node.firstChild) node.firstChild.remove() }
 export const fmt = (n) => Number(n).toLocaleString('en-US')
@@ -156,14 +159,21 @@ export async function copyText(text, label = 'Copied to clipboard') {
 
 /* ---------- data table ---------- */
 
+// Every row is on the page, so the scroll bar and the browser's own search cover the whole
+// table. Rows go in a few at a time so a long table does not freeze the page while it is
+// drawn. Beyond ROWS_AT_ONCE the rest waits for a button.
+const CHUNK = 200
+const ROWS_AT_ONCE = 5000
+
 export class DataTable {
   /**
    * columns: { key, label, className?, sortable?, align?, sortValue?(row), render?(row), csv?(row), width? }
+   * maxHeight: scroll the table in a box of this height instead of along the page
    */
   constructor(options) {
     this.opts = {
-      pageSize: 50,
       searchable: true,
+      exportable: true,
       searchPlaceholder: 'Filter results',
       exportName: 'neuromix',
       emptyMessage: 'No rows to show.',
@@ -171,17 +181,14 @@ export class DataTable {
     }
     this.rows = options.rows ?? []
     this.filtered = this.rows
-    this.page = 0
     this.sort = options.initialSort ?? null
     this.query = ''
-    this.node = el('div', { class: 'panel' })
+    this.node = el('div', { class: 'panel data-table' })
     this.render()
   }
 
   setRows(rows) {
     this.rows = rows
-    this.page = 0
-    this.applyFilter()
     this.render()
   }
 
@@ -204,8 +211,6 @@ export class DataTable {
         })
       }
     }
-    const pages = Math.max(1, Math.ceil(this.filtered.length / this.opts.pageSize))
-    if (this.page >= pages) this.page = pages - 1
   }
 
   exportRows() {
@@ -216,10 +221,10 @@ export class DataTable {
     }
   }
 
-  render() {
-    clear(this.node)
-    const { columns, pageSize, searchable, searchPlaceholder, caption, toolbarExtra } = this.opts
-
+  // Built once. Replacing it with every redraw would take the focus out of the filter box
+  // while someone is still typing in it.
+  buildToolbar() {
+    const { searchable, exportable, searchPlaceholder, caption, toolbarExtra } = this.opts
     const toolbar = el('div', { class: 'table-toolbar' })
     if (caption) toolbar.append(el('div', { class: 'grow', html: caption }))
     if (toolbarExtra) toolbar.append(toolbarExtra)
@@ -231,36 +236,29 @@ export class DataTable {
         'aria-label': searchPlaceholder,
         oninput: debounce((e) => {
           this.query = e.target.value
-          this.page = 0
-          this.applyFilter()
           this.render()
         }, 200),
       }))
     }
-    toolbar.append(el('button', {
-      class: 'btn btn-sm',
-      type: 'button',
-      title: 'Download the filtered rows as CSV',
-      onclick: () => {
-        const { header, rows } = this.exportRows()
-        downloadCsv(this.opts.exportName, header, rows)
-      },
-    }, ['Export CSV']))
-    this.node.append(toolbar)
-
-    this.applyFilter()
-    const start = this.page * pageSize
-    const pageRows = this.filtered.slice(start, start + pageSize)
-
-    if (!this.filtered.length) {
-      this.node.append(el('div', { class: 'panel-body' }, [el('p', { class: 'hint', text: this.opts.emptyMessage })]))
-      return
+    if (exportable) {
+      toolbar.append(el('button', {
+        class: 'btn btn-sm',
+        type: 'button',
+        title: 'Download the filtered rows as CSV',
+        onclick: () => {
+          const { header, rows } = this.exportRows()
+          downloadCsv(this.opts.exportName, header, rows)
+        },
+      }, ['Export CSV']))
     }
+    return toolbar
+  }
 
-    const head = el('tr', {}, columns.map((col) => {
+  headRow() {
+    return el('tr', {}, this.opts.columns.map((col) => {
       const sorted = this.sort?.key === col.key
       const th = el('th', {
-        class: col.sortable === false ? '' : 'sortable',
+        class: `${col.sortable === false ? '' : 'sortable'}${col.className === 'num' ? ' num' : ''}`,
         scope: 'col',
         style: col.width ? `width:${col.width}` : null,
       }, [col.label])
@@ -270,44 +268,94 @@ export class DataTable {
         th.addEventListener('click', () => {
           const dir = sorted && this.sort.dir === 'asc' ? 'desc' : 'asc'
           this.sort = { key: col.key, dir }
-          this.page = 0
+          // Sorted from part way down the page: go to the new first row, not the middle.
+          const down = this.node.getBoundingClientRect().top < 0
           this.render()
+          if (down) this.node.scrollIntoView({ block: 'start' })
         })
       }
       return th
     }))
+  }
 
-    const body = el('tbody', {}, pageRows.map((row) => {
-      const tr = el('tr', { class: this.opts.rowClass?.(row) ?? '' })
-      for (const col of columns) {
-        const td = el('td', { class: col.className ?? '' })
-        const content = col.render ? col.render(row) : row[col.key]
-        if (content instanceof Node) td.append(content)
-        else td.textContent = content ?? ''
-        tr.append(td)
-      }
-      return tr
-    }))
-
-    this.node.append(el('div', { class: 'table-wrap' }, [
-      el('table', { class: 'data' }, [el('thead', {}, [head]), body]),
-    ]))
-
-    const pages = Math.ceil(this.filtered.length / pageSize)
-    const foot = el('div', { class: 'table-foot' }, [
-      el('span', {
-        text: `${fmt(start + 1)} to ${fmt(Math.min(start + pageSize, this.filtered.length))} of ${fmt(this.filtered.length)}`
-          + (this.filtered.length !== this.rows.length ? ` (filtered from ${fmt(this.rows.length)})` : ''),
-      }),
-    ])
-    if (pages > 1) {
-      const go = (p) => { this.page = p; this.render(); this.node.scrollIntoView({ block: 'nearest' }) }
-      foot.append(el('div', { class: 'pager' }, [
-        el('button', { class: 'btn btn-sm', type: 'button', disabled: this.page === 0, onclick: () => go(this.page - 1) }, ['Previous']),
-        el('span', { text: `Page ${this.page + 1} of ${fmt(pages)}` }),
-        el('button', { class: 'btn btn-sm', type: 'button', disabled: this.page >= pages - 1, onclick: () => go(this.page + 1) }, ['Next']),
-      ]))
+  bodyRow(row) {
+    const tr = el('tr', { class: this.opts.rowClass?.(row) ?? '' })
+    for (const col of this.opts.columns) {
+      const td = el('td', { class: col.className ?? '' })
+      const content = col.render ? col.render(row) : row[col.key]
+      if (content instanceof Node) td.append(content)
+      else td.textContent = content ?? ''
+      tr.append(td)
     }
-    this.node.append(foot)
+    return tr
+  }
+
+  render() {
+    if (!this.toolbar) {
+      this.toolbar = this.buildToolbar()
+      this.node.append(this.toolbar)
+    }
+    const across = this.wrap?.scrollLeft ?? 0
+    while (this.toolbar.nextSibling) this.toolbar.nextSibling.remove()
+    this.fitting?.disconnect()
+    clearTimeout(this.filling)
+
+    this.applyFilter()
+    if (!this.filtered.length) {
+      this.node.append(el('div', { class: 'panel-body' }, [el('p', { class: 'hint', text: this.opts.emptyMessage })]))
+      return
+    }
+
+    const body = el('tbody')
+    const table = el('table', { class: 'data' }, [el('thead', {}, [this.headRow()]), body])
+    const wrap = el('div', { class: 'table-wrap' }, [table])
+    const foot = el('div', { class: 'table-foot' })
+    this.node.append(wrap)
+    // The row count matters where there is a filter, or where some rows are held back.
+    if (this.opts.searchable || this.filtered.length > ROWS_AT_ONCE) this.node.append(foot)
+    if (this.opts.maxHeight) wrap.style.maxHeight = this.opts.maxHeight
+    else this.fit(wrap, table)
+    this.fill(body, foot, Math.min(this.filtered.length, ROWS_AT_ONCE))
+    this.wrap = wrap
+    wrap.scrollLeft = across
+  }
+
+  fill(body, foot, limit) {
+    const rows = this.filtered
+    const count = `${fmt(rows.length)} row${rows.length === 1 ? '' : 's'}`
+      + (rows.length !== this.rows.length ? ` (filtered from ${fmt(this.rows.length)})` : '')
+    clear(foot)
+    if (limit < rows.length) {
+      foot.append(
+        el('span', { text: `First ${fmt(limit)} of ${count}` }),
+        el('button', {
+          class: 'btn btn-sm', type: 'button', onclick: () => this.fill(body, foot, rows.length),
+        }, [`Show all ${fmt(rows.length)}`]),
+      )
+    } else foot.append(el('span', { text: count }))
+
+    const step = () => {
+      // The bigger the table, the bigger the step: each one makes the browser lay out all
+      // the rows so far again.
+      const at = body.childElementCount
+      const upTo = Math.min(limit, at + Math.max(CHUNK, at))
+      body.append(...rows.slice(at, upTo).map((row) => this.bodyRow(row)))
+      if (upTo < limit) this.filling = setTimeout(() => { if (body.isConnected) step() })
+    }
+    step()
+  }
+
+  // The headings stay in view below the top bar while the page scrolls. That cannot work for
+  // a table wider than its panel, which needs a sideways scroll bar of its own, so a wide
+  // one scrolls in both directions inside a box as tall as the window.
+  fit(wrap, table) {
+    const bar = document.querySelector('.topbar')
+    const measure = () => {
+      wrap.classList.toggle('along-page', table.offsetWidth <= this.node.clientWidth)
+      this.node.style.setProperty('--top-bar', `${bar?.offsetHeight ?? 0}px`)
+    }
+    this.fitting = new ResizeObserver(measure)
+    this.fitting.observe(wrap)
+    this.fitting.observe(table)
   }
 }

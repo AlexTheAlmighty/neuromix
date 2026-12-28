@@ -83,6 +83,13 @@ evidence, so there are no predicted or text-mined interactions and no arbitrary
 confidence cut off to choose; a live STRING lookup sits next to it for the wider,
 prediction-inclusive view.
 
+BioGRID keeps some genes under names HGNC has since replaced (PARK2 for PRKN, GBA for
+GBA1). `tools/build-biogrid.mjs` files those under the current name, so a lookup for the
+current name finds them. STRING does the same thing live, and sometimes answers with a
+different gene altogether (VEGFA gives COL18A1). The site compares STRING's name with the
+gene that was asked for, using `public/data/gene-names.json` (every old and informal name
+HGNC lists, written by `tools/build-data.mjs`), and shows nothing when they differ.
+
 ## Updating the database
 
 `NeurOmics Database.csv` is the single source of truth. Commit a new copy of it (you
@@ -119,7 +126,7 @@ from a bundled snapshot instead (see below).
 | `public/js/views/` | One module per tab |
 | `public/js/charts.js` | Hand-rolled SVG bar and column charts, no chart library |
 | `public/fonts/` | TeX Gyre Schola (text) and Pagella (headings), GUST Font License, self-hosted so the site stays dependency free |
-| `public/js/ui.js` | Element helper, sortable and paged table, drawer, CSV export |
+| `public/js/ui.js` | Element helper, sortable table, drawer, CSV export |
 
 ## How the CSV is read
 
@@ -150,7 +157,7 @@ app decided the row colour.
 | --- | --- |
 | `Search NeurOmix Database` | Gene analysis tab, hits sorted by rank with article link, experiment, gene, rank |
 | `Search Co-Occurring Genes` | Co-occurring genes button, genes appearing in 2 or more of the lists containing the query |
-| Exact match checkbox | Same, off means substring matching as before |
+| Exact match checkbox | Same. When off, a full gene name finds that gene alone and anything else is taken as the start of a name (the R app matched it anywhere in the name) |
 | Experiment summary modal | Study drawer: abstract, tissue, method, data source, full ranked list, CSV download |
 | `Compare to NeurOmix Database` | Gene list analysis, ranked by shared genes plus coverage of your list |
 | Gene frequency plot | Most widely shared genes bar chart |

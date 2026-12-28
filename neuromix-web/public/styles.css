@@ -91,8 +91,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; }
+html { height: 100%; }
+/* At least the window, not exactly it: the top bar stays in view only within the body's own
+   height, and result tables run far past one window. */
 body {
+  min-height: 100%;
   margin: 0;
   background: var(--page);
   color: var(--ink);
@@ -179,6 +182,7 @@ main { max-width: 1500px; margin: 0 auto; padding: 24px 20px 72px; }
 .section-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .section-title h2 { font-size: 0.8rem; font-family: var(--serif); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); font-weight: 700; }
 .hint { color: var(--muted); font-size: 0.85rem; }
+.form-error { border-left: 3px solid var(--critical); background: var(--critical-wash); padding: 8px 11px; margin: 0 0 12px; font-size: 0.87rem; }
 .divider { height: 1px; background: var(--border); border: 0; margin: 18px 0; }
 
 /* ---------- form controls ---------- */
@@ -266,6 +270,10 @@ select[size] option { padding: 6px 8px; }
 }
 .tool-group[open] > summary::before { transform: rotate(90deg); }
 .tool-group > summary:hover h3 { color: var(--ink); }
+/* The same fold on the gene analysis page, as a panel of its own above the results. */
+.search-summary, .search-summary:last-of-type { border: 1px solid var(--border-strong); }
+.search-summary > summary { padding: 11px 16px; }
+.search-summary > .data-table { border-width: 1px 0 0; border-color: var(--border); }
 .tool-group h3 {
   font-size: 0.76rem; font-family: var(--serif); text-transform: uppercase; letter-spacing: 0.09em;
   color: var(--muted); margin: 0;
@@ -366,6 +374,13 @@ select[size] option { padding: 6px 8px; }
 
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; }
+/* Result tables show every row. See DataTable.fit in js/ui.js. */
+.data-table th.num { text-align: right; }
+.data-table table.data thead th { white-space: normal; vertical-align: bottom; }
+.data-table { scroll-margin-top: calc(var(--top-bar, 0px) + 8px); }
+.data-table .table-wrap { overflow: auto; max-height: calc(100vh - 90px); }
+.data-table .table-wrap.along-page { overflow: visible; max-height: none; }
+.data-table .table-wrap.along-page thead th { top: var(--top-bar, 0px); }
 table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
 table.data th, table.data td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 table.data thead th {
@@ -403,7 +418,6 @@ table.data .desc-cell { max-width: 520px; }
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 16px; color: var(--ink-2); font-size: 0.83rem; flex-wrap: wrap;
 }
-.pager { display: flex; align-items: center; gap: 6px; }
 
 /* ---------- charts ---------- */
 .chart { width: 100%; display: block; font-family: var(--serif); overflow: visible; }
