@@ -1,24 +1,14 @@
-// Horizontal bar chart, single series. Thin square-cornered marks anchored to the
-// baseline, hairline gridlines, value at the tip, hover tooltip.
-// An optional second value drives a sequential one-hue fill (light to dark).
 import { el } from './ui.js'
 
 const NS = 'http://www.w3.org/2000/svg'
 
-// Blue ramp, low to high magnitude, stepped for each surface so the lightest
-// step still clears contrast against it.
-const RAMP = {
-  light: ['#8fb4dd', '#5f92c7', '#356fae', '#22548b', '#153a63'],
-  dark: ['#1d4f86', '#2d6ab0', '#4585cd', '#78a7dd', '#b9d1ec'],
-}
+const RAMP = ['#8fb4dd', '#5f92c7', '#356fae', '#22548b', '#153a63']
 
 const svgEl = (tag, attrs = {}) => {
   const node = document.createElementNS(NS, tag)
   for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) node.setAttribute(k, v)
   return node
 }
-
-const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 
 function niceTicks(max, count = 4) {
   if (max <= 0) return [0]
@@ -32,8 +22,6 @@ function niceTicks(max, count = 4) {
 
 const barPath = (x, y, w, h) => `M${x},${y} H${x + w} V${y + h} H${x} Z`
 
-// Redraw on a theme change and whenever the figure's own width changes. The width check
-// also covers a view mounted while hidden, which only gets a real width once it is shown.
 function keepDrawn(figure, draw) {
   let width = figure.clientWidth
   new ResizeObserver(() => {
@@ -42,7 +30,6 @@ function keepDrawn(figure, draw) {
       draw()
     }
   }).observe(figure)
-  window.addEventListener('themechange', draw)
 }
 
 function attachTip(target, figure, tip, build) {
@@ -61,11 +48,6 @@ const tipLines = (title, lines) => [
   ...lines.map(([k, v]) => el('div', { text: `${k}: ${v}` })),
 ]
 
-/**
- * rows: [{ label, value, fillValue?, tooltip?: [[k, v], ...] }]
- * axis: false drops the gridlines and tick labels for small panels, where the value at
- * the tip already says everything. maxValue lets charts placed side by side share a scale.
- */
 export function barChart({
   rows,
   valueLabel = 'Value',
@@ -83,8 +65,7 @@ export function barChart({
 
   const draw = () => {
     figure.querySelector('svg')?.remove()
-    const mode = theme()
-    const ramp = RAMP[mode]
+    const ramp = RAMP
     const rowH = rowHeight
     const barH = Math.min(24, rowH - 10)
     const padTop = axis ? 22 : 6
@@ -148,7 +129,6 @@ export function barChart({
       value.textContent = format(row.value)
       svg.append(value)
 
-      // Full-row hit target so small bars stay hoverable.
       const hit = svgEl('rect', {
         class: 'bar-hit',
         x: onSelect ? 0 : plotLeft,
@@ -167,12 +147,11 @@ export function barChart({
 
   figure.append(tip)
   if (fillLegend) {
-    const mode = theme()
     figure.append(el('div', { class: 'ramp-legend' }, [
       el('span', { text: fillLegend.low }),
       el('span', {
         class: 'ramp',
-        style: `background: linear-gradient(to right, ${RAMP[mode].join(',')})`,
+        style: `background: linear-gradient(to right, ${RAMP.join(',')})`,
       }),
       el('span', { text: fillLegend.high }),
     ]))
@@ -184,11 +163,6 @@ export function barChart({
   return figure
 }
 
-/**
- * Vertical columns for a series over time. Only the tallest and the latest column carry
- * a value; the rest are read from the hover tooltip or the table.
- * rows: [{ label, value, tooltip?: [[k, v], ...] }]
- */
 export function columnChart({
   rows,
   valueLabel = 'Value',
@@ -208,7 +182,6 @@ export function columnChart({
     const slot = width / rows.length
     const barW = Math.min(36, Math.max(5, slot - 8))
     const max = Math.max(...rows.map((r) => r.value), 1)
-    // Thin the labels on narrow screens, counting back from the latest so it is always shown.
     const labelStep = Math.ceil(36 / slot)
 
     const svg = svgEl('svg', {
@@ -223,7 +196,6 @@ export function columnChart({
     rows.forEach((row, i) => {
       const barH = Math.max(2, (row.value / max) * plotHeight)
       const center = slot * i + slot / 2
-      // On a narrow screen the last label would otherwise hang past the plot edge.
       const labelX = Math.min(center, width - 15)
       svg.append(svgEl('path', {
         class: 'bar', d: barPath(center - barW / 2, base - barH, barW, barH), fill: 'var(--accent)',

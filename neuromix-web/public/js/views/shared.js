@@ -1,4 +1,3 @@
-// Pieces reused by more than one view: the study detail drawer and its chips.
 import { el, clear, fmt, truncate, openDrawer, closeDrawer, downloadCsv, copyText } from '../ui.js'
 import { emit } from '../bus.js'
 

@@ -1,4 +1,3 @@
-// About: what the database is, how to read the results, and the downloads.
 import { store } from '../store.js'
 import { el, fmt, downloadCsv, toast, siteLink } from '../ui.js'
 import { barChart, columnChart } from '../charts.js'
@@ -11,8 +10,6 @@ export function mount(root) {
   mounted = true
   const s = store.stats
 
-  // Text on the left and statistics on the right on wide screens. Narrower screens stack
-  // them, statistics first, which is the order they sit in here.
   const statsColumn = el('div', { class: 'about-stats' })
   const layout = el('div', { class: 'about-layout' }, [statsColumn])
   root.append(layout)
@@ -54,8 +51,8 @@ export function mount(root) {
       el('p', {}, [
         'NeurOmix has two analysis pages. ',
         el('a', { href: '#/genes', text: 'Gene analysis' }),
-        ' is the main way to access the datasets: enter one or more genes to find every experiment that '
-        + 'identified them. ',
+        ' is the main way to access the datasets, where users enter one or more genes to search the database '
+        + 'to retrieve all experiments that identified the searched genes. ',
         el('a', { href: '#/lists', text: 'Gene list analysis' }),
         ' works with a whole gene list, either one from NeurOmix or your own. It compares the list with '
         + 'every other list in the database, or tests it for shared functions, pathways and cell types.',
@@ -85,8 +82,7 @@ export function mount(root) {
         + 'publications support each one. ',
         siteLink('https://string-db.org', 'STRING'),
         ' combines experimental results with other evidence, such as co-expression and text mining, and gives '
-        + 'each association a confidence score from 0 to 1. STRING covers more proteins, but some of its '
-        + 'associations are predictions rather than direct observations.',
+        + 'each association a confidence score from 0 to 1.',
       ]),
 
       el('h2', { text: 'Gene list analysis' }),
@@ -118,7 +114,7 @@ export function mount(root) {
       el('div', { class: 'callout' }, [
         'The long-format database contains one row for each ranked gene entry, which is ',
         el('strong', { text: fmt(s.geneEntries) }),
-        ' rows. Because the file is generated directly in the browser, large exports may take a moment to prepare.',
+        ' rows.',
       ]),
 
       el('h2', { text: 'Citing the data' }),
@@ -147,7 +143,6 @@ const tile = (label, value) => el('div', { class: 'stat' }, [
   el('div', { class: 'value', text: value }),
 ])
 
-// Where each enrichment library comes from, for reading about one before running it.
 function librarySources() {
   const items = LIBRARIES.flatMap((group) => group.items)
   return el('details', { class: 'chart-table', style: 'margin-bottom:12px' }, [
@@ -158,8 +153,6 @@ function librarySources() {
     ]),
   ])
 }
-
-/* ---------- database statistics ---------- */
 
 const geneHref = (gene) => `#/genes?q=${encodeURIComponent(gene)}&exact=1`
 
@@ -182,7 +175,6 @@ const plainCell = (value) => (typeof value === 'number'
   ? el('td', { class: 'num', text: fmt(value) })
   : el('td', {}, [value]))
 
-// Every chart keeps a readable table underneath it.
 const tableToggle = (header, rows) => el('details', { class: 'chart-table' }, [
   el('summary', { text: 'Show table' }),
   dataTable(header, rows, plainCell),

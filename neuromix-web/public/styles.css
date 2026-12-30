@@ -1,6 +1,3 @@
-/* ---------- fonts ----------
-   TeX Gyre Schola (text) and TeX Gyre Pagella (display), GUST Font License.
-   Bundled in /fonts so the site stays self-contained. */
 @font-face {
   font-family: "TeX Gyre Schola";
   src: url("/fonts/texgyreschola-regular.otf") format("opentype");
@@ -42,7 +39,6 @@
   font-weight: 700; font-style: italic; font-display: swap;
 }
 
-/* ---------- tokens ---------- */
 :root {
   color-scheme: light;
   --page: #f9f9f7;
@@ -67,33 +63,10 @@
   --display: "TeX Gyre Pagella", "Palatino Linotype", "Book Antiqua", "P052", Georgia, serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #111110;
-  --surface: #191918;
-  --surface-2: #222221;
-  --ink: #f2f1ed;
-  --ink-2: #c3c2b7;
-  --muted: #8b897f;
-  --grid: #2c2c2a;
-  --baseline: #45443f;
-  --border: rgba(242, 241, 237, 0.14);
-  --border-strong: rgba(242, 241, 237, 0.30);
-  --accent: #5e93cf;
-  --accent-ink: #9dc0e8;
-  --accent-wash: rgba(94, 147, 207, 0.14);
-  --good: #4d9e62;
-  --good-wash: rgba(77, 158, 98, 0.14);
-  --critical: #ce6b62;
-  --critical-wash: rgba(206, 107, 98, 0.14);
-  --overlay-shadow: 0 6px 28px rgba(0, 0, 0, 0.55);
-}
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { height: 100%; }
-/* At least the window, not exactly it: the top bar stays in view only within the body's own
-   height, and result tables run far past one window. */
 body {
   min-height: 100%;
   margin: 0;
@@ -117,7 +90,6 @@ small { font-size: 0.8125rem; }
 }
 .skip-link:focus { left: 0; }
 
-/* ---------- top bar ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 30;
   background: var(--page);
@@ -150,9 +122,7 @@ small { font-size: 0.8125rem; }
   cursor: pointer;
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
-:root[data-theme="light"] .icon-moon, :root[data-theme="dark"] .icon-sun { display: none; }
 
-/* ---------- layout ---------- */
 main { max-width: 1500px; margin: 0 auto; padding: 24px 20px 72px; }
 .view[hidden] { display: none; }
 .layout { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -168,8 +138,6 @@ main { max-width: 1500px; margin: 0 auto; padding: 24px 20px 72px; }
 .panel-head { padding: 16px 18px 0; }
 .panel-head p { color: var(--ink-2); margin-top: 4px; }
 .panel-body { padding: 16px 18px; }
-/* The controls column scrolls on its own, so the results column keeps its place
-   while you browse the enrichment libraries, and vice versa. */
 .sticky-side {
   position: sticky; top: 74px;
   max-height: calc(100vh - 90px);
@@ -185,7 +153,6 @@ main { max-width: 1500px; margin: 0 auto; padding: 24px 20px 72px; }
 .form-error { border-left: 3px solid var(--critical); background: var(--critical-wash); padding: 8px 11px; margin: 0 0 12px; font-size: 0.87rem; }
 .divider { height: 1px; background: var(--border); border: 0; margin: 18px 0; }
 
-/* ---------- form controls ---------- */
 label.field { display: block; margin-bottom: 12px; }
 label.field > span { display: block; font-size: 0.82rem; font-weight: 700; color: var(--ink-2); margin-bottom: 5px; }
 input[type="text"], input[type="search"], textarea, select {
@@ -193,20 +160,17 @@ input[type="text"], input[type="search"], textarea, select {
   background: var(--page); border: 1px solid var(--border-strong);
   padding: 8px 11px;
 }
-:root[data-theme="dark"] input, :root[data-theme="dark"] textarea, :root[data-theme="dark"] select { background: #0c0c0b; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 textarea { resize: vertical; min-height: 96px; font-family: var(--mono); font-size: 0.85rem; line-height: 1.5; }
 select[size] { padding: 4px; }
 select[size] option { padding: 6px 8px; }
 
-/* study picker: a listbox that can wrap text, with a preview panel on hover */
 .field-label { display: block; font-size: 0.82rem; font-weight: 700; color: var(--ink-2); margin-bottom: 5px; }
 .study-picker {
   max-height: 260px; overflow-y: auto;
   border: 1px solid var(--border-strong);
   background: var(--page);
 }
-:root[data-theme="dark"] .study-picker { background: #0c0c0b; }
 .study-picker:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 .study-option {
   display: block; width: 100%; text-align: left; cursor: pointer;
@@ -250,12 +214,10 @@ select[size] option { padding: 6px 8px; }
 .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-ink); border-color: var(--accent-ink); }
-:root[data-theme="dark"] .btn-primary { color: #0c0c0b; }
 .btn-ghost { background: transparent; border-color: var(--border); color: var(--ink-2); }
 .btn-sm { padding: 4px 10px; font-size: 0.8rem; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* analysis button grid: the collapsible Enrichr library groups */
 .tool-group { border-top: 1px solid var(--border); }
 .tool-group:last-of-type { border-bottom: 1px solid var(--border); }
 .tool-group > summary {
@@ -270,7 +232,6 @@ select[size] option { padding: 6px 8px; }
 }
 .tool-group[open] > summary::before { transform: rotate(90deg); }
 .tool-group > summary:hover h3 { color: var(--ink); }
-/* The same fold on the gene analysis page, as a panel of its own above the results. */
 .search-summary, .search-summary:last-of-type { border: 1px solid var(--border-strong); }
 .search-summary > summary { padding: 11px 16px; }
 .search-summary > .data-table { border-width: 1px 0 0; border-color: var(--border); }
@@ -306,9 +267,7 @@ select[size] option { padding: 6px 8px; }
 }
 .tool:hover { border-color: var(--accent); background: var(--accent-wash); }
 .tool[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-:root[data-theme="dark"] .tool[aria-pressed="true"] { color: #0c0c0b; }
 
-/* ---------- chips, tags, stats ---------- */
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 8px; font-size: 0.72rem; font-weight: 700;
@@ -340,7 +299,6 @@ select[size] option { padding: 6px 8px; }
 .hero-search select { flex: 1 1 160px; width: auto; max-width: 230px; }
 .hero-search .btn { flex: 0 0 auto; }
 
-/* gene profile card */
 .profile { margin-bottom: 18px; }
 .profile-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .gene-title { font-family: var(--display); font-weight: 700; font-size: 1.6rem; letter-spacing: 0.04em; }
@@ -372,9 +330,7 @@ select[size] option { padding: 6px 8px; }
 .empty h3 { margin-bottom: 6px; color: var(--ink); }
 .example { display: block; margin-top: 6px; font-family: var(--mono); font-size: 0.82rem; }
 
-/* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; }
-/* Result tables show every row. See DataTable.fit in js/ui.js. */
 .data-table th.num { text-align: right; }
 .data-table table.data thead th { white-space: normal; vertical-align: bottom; }
 .data-table { scroll-margin-top: calc(var(--top-bar, 0px) + 8px); }
@@ -419,7 +375,6 @@ table.data .desc-cell { max-width: 520px; }
   padding: 10px 16px; color: var(--ink-2); font-size: 0.83rem; flex-wrap: wrap;
 }
 
-/* ---------- charts ---------- */
 .chart { width: 100%; display: block; font-family: var(--serif); overflow: visible; }
 .chart text { fill: var(--ink-2); font-size: 12px; }
 .chart .axis-label { fill: var(--muted); font-size: 11px; }
@@ -440,7 +395,6 @@ table.data .desc-cell { max-width: 520px; }
 .ramp-legend { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
 .ramp-legend .ramp { height: 8px; width: 96px; border: 1px solid var(--border); }
 
-/* ---------- about: database statistics ---------- */
 .overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
 .overview .panel + .panel { margin-top: 0; }
 .overview .panel.wide { grid-column: 1 / -1; }
@@ -460,7 +414,6 @@ table.data .desc-cell { max-width: 520px; }
   .about-stats .overview { margin-bottom: 0; }
 }
 
-/* ---------- drawer ---------- */
 .drawer-scrim { position: fixed; inset: 0; background: rgba(15, 14, 12, 0.45); z-index: 40; }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); z-index: 41;
@@ -488,7 +441,6 @@ table.data .desc-cell { max-width: 520px; }
 .gene-pill .rank { color: var(--muted); font-size: 0.7rem; margin-right: 4px; }
 .gene-pill.hit { background: var(--accent-wash); border-color: var(--accent); color: var(--accent-ink); }
 
-/* ---------- misc ---------- */
 .boot { display: grid; place-items: center; gap: 14px; padding: 80px 0; color: var(--ink-2); }
 .spinner {
   width: 26px; height: 26px; border-radius: 50%;
@@ -527,14 +479,12 @@ table.data .desc-cell { max-width: 520px; }
   .brand-text strong { white-space: nowrap; }
   .tabs { order: 3; width: 100%; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  #theme-toggle { margin-left: auto; }
   main { padding: 16px 12px 56px; }
   .stat .value { font-size: 1.35rem; }
   .table-toolbar input[type="search"] { max-width: none; }
   .hero-search select, .hero-search input { max-width: none; flex: 1 1 100%; }
   .tool-grid { grid-template-columns: 1fr; }
   .drawer-body { padding: 16px 14px; }
-  /* Scroll wide tables sideways instead of crushing every column. */
   table.data { min-width: 680px; }
   table.data .desc-cell, table.data .link-cell { max-width: 240px; }
 }

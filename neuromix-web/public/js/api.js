@@ -1,9 +1,3 @@
-// Live lookups against Enrichr, STRING and NCBI, which all send permissive CORS
-// headers, so the browser calls them directly and the site stays a static bundle.
-// BioGRID interactions come from a bundled snapshot served as static files (see
-// interactions below): BioGRID's own webservice sends no CORS headers and needs an
-// access key, so it cannot be called from a browser at all.
-
 const ENRICHR = 'https://maayanlab.cloud/Enrichr'
 const STRING = 'https://string-db.org/api/json'
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils'
@@ -20,12 +14,8 @@ const cleanSymbol = (gene) => {
   return symbol
 }
 
-// NCBI asks anonymous callers to identify the tool and rate limits them to three
-// requests a second. That budget is now per visitor rather than shared by everyone
-// behind one server address.
 const eutilsParams = (extra) => new URLSearchParams({ ...extra, retmode: 'json', tool: 'neuromix' })
 
-/** Enrichr wants the gene list posted first, then the enrichment fetched by list id. */
 export async function enrich({ genes, library }) {
   const symbols = cleanGenes(genes)
   if (!symbols.length) throw new Error('No genes supplied')
@@ -47,7 +37,6 @@ export async function enrich({ genes, library }) {
   return { library, listSize: symbols.length, shortId, rows }
 }
 
-/** Official name, aliases, locus and the curated NCBI summary for one human gene. */
 async function geneSummaryFromNcbi(symbol) {
   const term = `${symbol}[Preferred Symbol] AND 9606[Taxonomy ID]`
   const search = await fetch(`${EUTILS}/esearch.fcgi?${eutilsParams({ db: 'gene', term, retmax: '1' })}`)
@@ -77,7 +66,6 @@ async function geneSummaryFromNcbi(symbol) {
   }
 }
 
-/** Fallback when NCBI is unreachable or rate limiting. */
 async function geneSummaryFromMyGene(symbol) {
   const qs = new URLSearchParams({
     q: `symbol:${symbol}`, species: 'human', size: '1',
@@ -109,14 +97,6 @@ export async function geneSummary(gene) {
   return value
 }
 
-/**
- * Interaction partners from the bundled BioGRID snapshot: no webservice, no access
- * key, no network beyond this site's own static files. tools/update-biogrid.mjs
- * refreshes the snapshot; tools/build-biogrid.mjs shards it into
- * /data/biogrid/<bucket>.json so one small fetch answers one gene.
- *
- * The bucket function here and in tools/build-biogrid.mjs must stay identical.
- */
 const BIOGRID_BUCKETS = 128
 const biogridBucket = (symbol) => {
   let h = 5381
@@ -142,7 +122,6 @@ export async function interactions(gene) {
   }
 }
 
-// Every other name HGNC lists for a gene, fetched the first time something needs it.
 let namesFile = null
 const plainName = (name) => name.replace(/-/g, '')
 const geneNames = () => (namesFile ??= fetch('/data/gene-names.json')
@@ -150,7 +129,6 @@ const geneNames = () => (namesFile ??= fetch('/data/gene-names.json')
   .then((names) => ({ names, plain: new Map(Object.keys(names).map((name) => [plainName(name), name])) }))
   .catch((err) => { namesFile = null; throw err }))
 
-/** The genes that go by an old or informal name. Hyphens do not count: TDP43 is TDP-43. */
 export async function genesCalled(name) {
   const { names, plain } = await geneNames()
   return [].concat(names[name] ?? names[plain.get(plainName(name))] ?? [])
@@ -160,12 +138,6 @@ const sameGene = async (a, b) => a === b
   || (await genesCalled(a)).includes(b)
   || (await genesCalled(b)).includes(a)
 
-/**
- * Live STRING lookup, every partner STRING holds, sorted by the caller. STRING answers with
- * its own name for the protein, which can be an older one (GBA for GBA1). It can also be a
- * different gene: it answers VEGFA with COL18A1. "other" names that gene, and no partners
- * are returned, because they would not be partners of the gene that was asked for.
- */
 export async function stringInteractions(gene) {
   const symbol = cleanSymbol(gene)
   const mapped = await fetch(`${STRING}/get_string_ids?identifiers=${encodeURIComponent(symbol)}&species=9606&limit=1`)
@@ -175,9 +147,6 @@ export async function stringInteractions(gene) {
   const { stringId, preferredName } = ids[0]
   if (!(await sameGene(symbol, preferredName.toUpperCase()))) return { gene: symbol, other: preferredName, partners: [] }
 
-  // required_score=1 asks for everything STRING holds (it stores nothing below 150
-  // anyway) and the explicit limit defeats STRING's default of 10 partners; left
-  // out, STRING would apply its own cutoff of 400.
   const res = await fetch(`${STRING}/interaction_partners?identifiers=${encodeURIComponent(stringId)}&species=9606&required_score=1&limit=100000`)
   if (!res.ok) throw new Error(`STRING interaction lookup failed (HTTP ${res.status})`)
   const partners = await res.json()

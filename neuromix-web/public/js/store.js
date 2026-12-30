@@ -1,6 +1,3 @@
-// Loads the database once and answers every lookup the UI needs.
-// Postings are packed as studyIndex * RANK_SPAN + rank so the index stays a flat
-// array of numbers instead of ~92k tuple objects.
 const RANK_SPAN = 1024
 
 export const store = {
@@ -14,24 +11,16 @@ export const store = {
   geneIndex: new Map(),
   geneArticles: new Map(),
   geneNames: [],
-  // Symbols the build rewrote to their current HGNC name, so a search for the name a
-  // paper used still finds the data.
   renamed: new Map(),
-  // Names that stand for a gene family ("RPL"), not one gene.
   families: new Set(),
   symbolCheck: null,
   articleCount: 0,
   facets: { journals: [], methods: [], tissues: [], topics: [], years: [], stats: [], assays: [], species: [] },
 }
 
-// The data file is rebuilt on every deploy. "no-cache" makes the browser ask the server
-// whether its copy is current on each page load (a 304 when it is, so it costs almost
-// nothing), instead of reusing a stale copy for up to ten minutes after a deploy.
 const DATA_URL = '/data/neuromix.json'
 const versionOf = (res) => res.headers.get('last-modified') ?? res.headers.get('etag') ?? ''
 
-// True when the server now holds a different data file from the one this page loaded,
-// which happens when a tab stays open across a deploy. Network errors count as "no".
 export async function databaseChanged() {
   if (!store.version) return false
   try {
@@ -94,7 +83,6 @@ export async function loadDatabase() {
   for (const study of store.studies) {
     const base = study.i * RANK_SPAN
     study.genes.forEach((gene, rank) => add(gene, base + rank))
-    // Members of a protein group share the rank slot of the symbol they were filed under.
     for (const [at, members] of study.groups) {
       for (const member of members.slice(1)) add(member, base + at)
     }
@@ -103,8 +91,6 @@ export async function loadDatabase() {
   store.geneNames = [...index.keys()].sort()
   store.articleCount = payload.articles.length
 
-  // How many distinct articles mention each gene. A gene in five lists from one paper
-  // is far weaker evidence than a gene in five lists from five labs.
   const perArticle = new Map()
   for (const study of store.studies) {
     for (const gene of study.genes) {
@@ -140,8 +126,6 @@ export async function loadDatabase() {
   return store
 }
 
-/* ---------- helpers ---------- */
-
 export function parseGeneQuery(text) {
   return [...new Set(
     String(text ?? '')
@@ -156,20 +140,12 @@ const decode = (posting) => ({
   rank: (posting % RANK_SPAN) + 1,
 })
 
-/** How many gene lists contain this symbol. Used to discount ubiquitous genes. */
 export const listsContaining = (gene) => store.geneIndex.get(gene)?.length ?? 0
 
-/** How many distinct articles contain this symbol. */
 export const articlesContaining = (gene) => store.geneArticles.get(gene) ?? 0
 
 export const countArticles = (studies) => new Set(studies.map((s) => s.article)).size
 
-/**
- * A background is what "normal" means for a specificity score. Comparing an
- * interactome result against every list in the database mostly rediscovers that
- * proteomics finds abundant proteins; comparing it against other interactome studies
- * is the control that actually separates signal from stickiness.
- */
 export function makeBackground(studies = store.studies, { perArticle = false } = {}) {
   const counts = new Map()
   if (perArticle) {
@@ -195,7 +171,6 @@ export const BACKGROUNDS = [
   { id: 'filter', label: 'The current filter' },
 ]
 
-/** Build the background named by id, relative to a reference set of studies. */
 export function backgroundFor(id, reference = [], { perArticle = false } = {}) {
   if (id === 'filter') return makeBackground(reference, { perArticle })
   if (id === 'assay') {
@@ -209,13 +184,8 @@ export function backgroundFor(id, reference = [], { perArticle = false } = {}) {
   return makeBackground(store.studies, { perArticle })
 }
 
-/**
- * If a query uses a symbol HGNC has retired, return the current one. Papers keep the
- * name they were published under, so someone searching that name should still arrive.
- */
 export const currentSymbol = (query) => (store.geneIndex.has(query) ? null : store.renamed.get(query) ?? null)
 
-/** Every name beginning with a prefix. The names are sorted, so they sit together. */
 function namesStartingWith(prefix) {
   const names = store.geneNames
   let low = 0
@@ -230,21 +200,13 @@ function namesStartingWith(prefix) {
   return names.slice(low, end)
 }
 
-// Some papers file a gene with a label attached: "SLC1A3 EAAT1", "APP_ABETA", "CUX1/2",
-// "RPL19.1". Those are still that gene. "SUCLG2.AS1" is an antisense gene, so it is not.
 const LABEL = /^(?:[ (_/:+]|\.\d)/
 
-/** The gene a term names in full, or null when the term is only part of a name. */
 export function geneNamed(query) {
   const symbol = currentSymbol(query) ?? query
   return store.geneIndex.has(symbol) && !store.families.has(symbol) ? symbol : null
 }
 
-/**
- * Gene symbols matching one query term. A full gene name means that gene alone, so APP
- * does not bring in APPL1. Anything else is the start of a name: KIF finds KIF1A, and IF
- * does not. An asterisk asks for the names that start with a full gene name too (APP*).
- */
 export function matchSymbols(query, exact) {
   if (query.endsWith('*')) return namesStartingWith(query.replace(/\*+$/, ''))
   if (exact) {
@@ -256,13 +218,11 @@ export function matchSymbols(query, exact) {
   return namesStartingWith(gene).filter((name) => name === gene || LABEL.test(name.slice(gene.length)))
 }
 
-/** Other genes whose names start with this gene's name, which a search for it leaves out. */
 export function longerNames(gene) {
   const own = new Set(matchSymbols(gene, false))
   return namesStartingWith(gene).filter((name) => !own.has(name))
 }
 
-/** Names with the term anywhere in them, to suggest when nothing starts with it. */
 export const namesContaining = (query, limit = 5) => {
   const out = []
   if (query.length < 3) return out
@@ -273,10 +233,6 @@ export const namesContaining = (query, limit = 5) => {
   return out
 }
 
-/**
- * One row per gene a query matched, in the order the genes were entered, and the terms
- * that matched nothing. A gene's labelled forms count towards the gene.
- */
 export function genesFound(queries, { exact = false } = {}) {
   const found = new Map()
   const missing = []
@@ -307,7 +263,6 @@ export function genesFound(queries, { exact = false } = {}) {
   return { found: [...found.values()], missing }
 }
 
-// The lists holding a gene under any of its forms, each list once, at its best rank there.
 function hitsFor(forms) {
   const best = new Map()
   for (const symbol of forms) {
@@ -332,10 +287,7 @@ export function suggestGenes(prefix, limit = 8) {
   return [...starts, ...contains].slice(0, limit)
 }
 
-/* ---------- statistics ---------- */
-
 const logGamma = (z) => {
-  // Lanczos approximation, plenty accurate for list sizes in the thousands.
   const g = 7
   const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
     -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
@@ -349,11 +301,6 @@ const logGamma = (z) => {
 }
 const logChoose = (n, k) => logGamma(n + 1) - logGamma(k + 1) - logGamma(n - k + 1)
 
-/**
- * P(overlap >= k) when drawing a list of n genes from a genome of `universe`,
- * given a query list of K genes. This is what separates a real overlap from the
- * overlap two long lists have by chance.
- */
 export function overlapPValue(k, K, n, universe = 20000) {
   if (k <= 0) return 1
   const max = Math.min(K, n)
@@ -364,8 +311,6 @@ export function overlapPValue(k, K, n, universe = 20000) {
   }
   return Math.min(1, Math.max(total, Number.MIN_VALUE))
 }
-
-/* ---------- gene search (Gene Analysis tab) ---------- */
 
 export function searchGenes(queries, { exact = false } = {}) {
   const hits = []
@@ -411,10 +356,6 @@ export function summariseHits(hits) {
   }
 }
 
-/**
- * Everything about one gene in one object: where it ranks, which way it moves,
- * and which topics it belongs to.
- */
 export function geneProfile(gene, forms = [gene]) {
   const hits = hitsFor(forms).map((h) => ({ ...h, percentile: h.rank / h.study.size }))
   if (!hits.length) return null
@@ -439,12 +380,9 @@ export function geneProfile(gene, forms = [gene]) {
     medianPercentile: percentiles[Math.floor(percentiles.length / 2)],
     topics: [...topics.entries()].sort((a, b) => b[1] - a[1]),
     journals: journals.size,
-    // A gene in hundreds of lists is not telling you much about any one of them.
     ubiquity: hits.length / store.studies.length,
   }
 }
-
-/* ---------- co-occurrence ---------- */
 
 export function coOccurringGenes(queries, { exact = false, minLists = 2 } = {}) {
   const seedSymbols = new Set()
@@ -477,23 +415,18 @@ export function coOccurringGenes(queries, { exact = false, minLists = 2 } = {}) 
   for (const entry of counts.values()) {
     if (entry.lists.length < minLists) continue
     const everywhere = listsContaining(entry.gene)
-    // Expected co-occurrence if the partner were sprinkled at its database-wide rate.
     const expected = (K * everywhere) / total
     entry.everywhere = everywhere
     entry.articles = entry.articleIds.size
     entry.articlesEverywhere = articlesContaining(entry.gene)
     entry.specificity = expected > 0 ? entry.lists.length / expected : 0
     entry.pValue = overlapPValue(entry.lists.length, K, everywhere, total)
-    // The same test at article resolution, which is the honest one when a single
-    // paper contributed many of the seed lists.
     entry.articlePValue = overlapPValue(entry.articles, seedArticles, entry.articlesEverywhere, store.articleCount)
     rows.push(entry)
   }
   rows.sort((a, b) => b.lists.length - a.lists.length || a.bestRank - b.bestRank || a.gene.localeCompare(b.gene))
   return { seedStudies: K, seedArticles, rows }
 }
-
-/* ---------- gene list comparison (Gene List Analysis tab) ---------- */
 
 export function compareToDatabase(genes, { minShared = 2, universe = 20000, exclude = null } = {}) {
   const query = new Set(genes)
@@ -509,8 +442,6 @@ export function compareToDatabase(genes, { minShared = 2, universe = 20000, excl
       study,
       shared,
       count: shared.length,
-      // Share of the query list recovered by this study, which keeps small
-      // focused lists from being buried under 700-gene lists.
       coverage: shared.length / query.size,
       pValue: overlapPValue(shared.length, query.size, study.size, universe),
     })
@@ -518,8 +449,6 @@ export function compareToDatabase(genes, { minShared = 2, universe = 20000, excl
   }
 
   rows.sort((a, b) => b.count - a.count || b.coverage - a.coverage)
-  // Bonferroni over every list the query was compared with. Counting only the lists
-  // that passed the overlap filter would select on the outcome and loosen the threshold.
   const compared = store.studies.length - (exclude ? 1 : 0)
   const threshold = compared ? 0.05 / compared : 0.05
   for (const row of rows) row.significant = row.pValue < threshold
@@ -540,15 +469,6 @@ export function compareToDatabase(genes, { minShared = 2, universe = 20000, excl
   }
 }
 
-/* ---------- consensus signature across a set of lists ---------- */
-
-/**
- * Ask a set of experiments to vote. Each list gives every gene a score from 1 at
- * the top of the list down to 0 at the bottom, so agreement near the top counts
- * for more than a mention near the bottom. The vote is then divided by how often
- * the gene appears database-wide, so heat shock and housekeeping genes do not win
- * every ballot by turning up everywhere.
- */
 export function consensusSignature(studies, {
   minVoters = 2, limit = 40, perArticle = true, background = null,
 } = {}) {
@@ -566,8 +486,6 @@ export function consensusSignature(studies, {
       entry.lists++
       entry.articleIds.add(study.article)
       entry.best = Math.min(entry.best, rank + 1)
-      // One paper that published thirty lists should not out-vote thirty papers, so
-      // each article contributes only its single strongest placement of the gene.
       const prior = entry.perArticleWeight.get(study.article) ?? 0
       if (weight > prior) entry.perArticleWeight.set(study.article, weight)
       if (entry.in.length < 6) entry.in.push(study)
@@ -608,7 +526,6 @@ export function consensusSignature(studies, {
   }
 }
 
-// Per-list weighting needs the raw sum, which the per-article map does not hold.
 function sumListWeights(entry, studies) {
   let total = 0
   for (const study of studies) {
@@ -618,11 +535,6 @@ function sumListWeights(entry, studies) {
   return total
 }
 
-/**
- * Genes that are enriched in one set of experiments relative to another, which is
- * what most real questions look like: mouse model versus human tissue, early versus
- * late, up versus down.
- */
 export function compareSets(setA, setB, { perArticle = true, minCount = 2 } = {}) {
   const bgA = makeBackground(setA, { perArticle })
   const bgB = makeBackground(setB, { perArticle })
@@ -636,7 +548,6 @@ export function compareSets(setA, setB, { perArticle = true, minCount = 2 } = {}
     if (a + b < minCount) continue
     const rateA = a / (bgA.size || 1)
     const rateB = b / (bgB.size || 1)
-    // Laplace smoothing keeps a 3-of-3 versus 0-of-40 from dividing by zero.
     const enrichment = (rateA + 1 / (bgA.size + 1)) / (rateB + 1 / (bgB.size + 1))
     const pValue = a >= b
       ? overlapPValue(a, bgA.size, a + b, population)
@@ -656,10 +567,6 @@ export function compareSets(setA, setB, { perArticle = true, minCount = 2 } = {}
   }
 }
 
-/**
- * Genes supported by the largest number of distinct experiment types. Convergence
- * across methods is much harder to fake than repetition within one method.
- */
 export function evidenceConvergence(studies, { minTypes = 2, limit = 60 } = {}) {
   const byGene = new Map()
   for (const study of studies) {
@@ -685,8 +592,6 @@ export function evidenceConvergence(studies, { minTypes = 2, limit = 60 } = {}) 
   const types = new Set(studies.map((s) => s.assay || 'Unclassified'))
   return { rows: rows.slice(0, limit), typeCount: types.size, types: [...types].sort(), considered: rows.length }
 }
-
-/* ---------- study browser ---------- */
 
 export function filterStudies({
   text = '', journal = '', method = '', direction = '', topic = '', year = '', assay = '', species = '',

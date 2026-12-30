@@ -1,4 +1,3 @@
-// Boot, theme and hash routing.
 import { loadDatabase, databaseChanged } from './store.js'
 import { el, clear, initDrawer, toast } from './ui.js'
 import * as genes from './views/genes.js'
@@ -8,21 +7,6 @@ import * as about from './views/about.js'
 const VIEWS = { genes, lists, about }
 const ROUTES = Object.keys(VIEWS)
 
-/* ---------- theme ---------- */
-setTheme(localStorage.getItem('neuromix-theme') ?? 'light')
-
-function setTheme(theme) {
-  document.documentElement.dataset.theme = theme
-  window.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }))
-}
-
-document.getElementById('theme-toggle').addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
-  localStorage.setItem('neuromix-theme', next)
-  setTheme(next)
-})
-
-/* ---------- routing ---------- */
 const routeName = () => {
   const name = location.hash.replace(/^#\/?/, '').split('?')[0]
   return ROUTES.includes(name) ? name : 'genes'
@@ -43,10 +27,6 @@ function show(name) {
 
 window.addEventListener('hashchange', () => show(routeName()))
 
-/* ---------- database updates ---------- */
-// A tab left open keeps the data it loaded, so its counts fall behind after a deploy.
-// When the tab comes back into view (at most every five minutes), ask the server whether
-// the data file changed and offer a reload. The search lives in the URL, so it survives.
 const UPDATE_CHECK_MS = 5 * 60 * 1000
 
 function watchForUpdates() {
@@ -66,15 +46,12 @@ function watchForUpdates() {
   setInterval(check, UPDATE_CHECK_MS)
 }
 
-/* ---------- boot ---------- */
 initDrawer()
 
 loadDatabase()
   .then(() => {
     document.getElementById('boot').remove()
     if (!location.hash) location.hash = '#/genes'
-    // Mount every view up front so cross-view actions (analyse this list, search
-    // this gene) reach a live listener even before that tab has been opened.
     for (const route of ROUTES) VIEWS[route].mount(document.getElementById(`view-${route}`))
     show(routeName())
     watchForUpdates()

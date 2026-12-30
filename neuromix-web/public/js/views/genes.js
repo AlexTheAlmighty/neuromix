@@ -1,5 +1,3 @@
-// Gene Analysis: search the database for one or more genes, or find the genes that
-// co-occur with them across the lists that contain them.
 import {
   store, parseGeneQuery, searchGenes, summariseHits, coOccurringGenes, suggestGenes, geneProfile,
   currentSymbol, genesFound, geneNamed, matchSymbols, longerNames, namesContaining,
@@ -37,8 +35,6 @@ export function mount(root) {
     for (const gene of suggestGenes(last)) suggestions.append(el('option', { value: gene }))
   }, 140))
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch() })
-  // A one-line box may drop line breaks when a spreadsheet column is pasted, which would run
-  // the genes together, so they are turned into commas first.
   input.addEventListener('paste', (e) => {
     const text = e.clipboardData?.getData('text') ?? ''
     if (!/[\r\n]/.test(text.trim())) return
@@ -152,8 +148,6 @@ function showEmptyState() {
   ]))
 }
 
-// The NCBI summary is fetched per gene and held for the session, so it arrives after
-// the local results rather than holding them up.
 const summaryCache = new Map()
 
 async function fillGeneSummary(symbol, host) {
@@ -204,8 +198,6 @@ async function fillGeneSummary(symbol, host) {
   }
 }
 
-// Share of all gene lists containing the gene. Cut points follow the database's own
-// spread: about 2% of genes reach 2% of lists, and half appear in only one or two lists.
 function commonness(share) {
   if (share >= 0.02) return 'very common'
   if (share >= 0.005) return 'common'
@@ -283,7 +275,6 @@ function readQuery() {
     input.focus()
     return null
   }
-  // A message about an earlier interaction lookup is out of date once the search changes.
   if (interactionBox.querySelector('.form-error')) clear(interactionBox)
   return genes
 }
@@ -307,7 +298,6 @@ function renderSearch(genes) {
     return
   }
 
-  // Say so when a search was redirected, rather than quietly answering a different question.
   const redirects = genes.map((g) => [g, currentSymbol(g)]).filter(([, to]) => to)
   if (redirects.length) {
     results.append(el('div', { class: 'callout', style: 'margin-bottom:14px' }, [
@@ -320,7 +310,6 @@ function renderSearch(genes) {
 
   if (missing.length) results.append(notFound(missing))
 
-  // One gene means we can lead with the profile rather than raw rows.
   const only = found.length === 1 ? found[0] : null
   if (only) results.append(profileCard(geneProfile(only.gene, only.forms)))
 
@@ -329,7 +318,6 @@ function renderSearch(genes) {
     stat('Gene lists', fmt(s.studies), `${fmt(s.hits)} ranked entries`),
     stat('Articles', fmt(s.articles)),
     stat('Genes found', fmt(found.length), foundFrom(genes, found)),
-    // For several genes these would not say which gene they describe. The table below does.
     only && stat('Best rank', `#${fmt(s.bestRank)}`),
     only && stat('Direction', `${fmt(s.up)} up / ${fmt(s.down)} down`, `${fmt(s.studies - s.up - s.down)} not directional`),
   ]))
@@ -367,20 +355,17 @@ function renderSearch(genes) {
   results.append(table.node)
 }
 
-// What the number of genes found is out of.
 function foundFrom(genes, found) {
   if (found.every((f) => f.whole)) return `of ${fmt(genes.length)} entered`
   return genes.length === 1 ? `starting with ${genes[0].replace(/\*+$/, '')}` : `from ${fmt(genes.length)} entered`
 }
 
-// Search one gene on its own. A name with a space in it cannot be typed as one gene.
 const geneButton = (gene, onclick = () => { input.value = gene; runSearch() }) => (/[\s,;]/.test(gene)
   ? el('span', { text: gene })
   : el('button', { class: 'cell-link', type: 'button', onclick }, [gene]))
 
 const separated = (nodes) => nodes.flatMap((node, i) => (i ? [', ', node] : [node]))
 
-// The results gene by gene, folded away until someone opens it.
 function searchSummary(found) {
   const count = (key, label) => ({
     key, label, className: 'num', sortValue: (r) => r[key], render: (r) => fmt(r[key]),
@@ -447,8 +432,6 @@ function nothingFound(genes, exact) {
   ])
 }
 
-// Genes a term that found nothing may have meant: one it is another name for, or else ones
-// with the term inside their name. Choosing one puts it in the search in the term's place.
 function suggestions(missing) {
   const host = el('div')
   const swap = (term, gene) => geneButton(gene, () => {
@@ -493,8 +476,6 @@ function runCoOccurrence() {
     return
   }
 
-  // Raw specificity alone rewards a gene seen twice in two lists, which is noise.
-  // The p value weighs rarity against how much evidence there actually is.
   const bySpecificity = [...rows].sort((a, b) => a.pValue - b.pValue || b.lists.length - a.lists.length)
   results.append(el('div', { class: 'stats' }, [
     stat('Seed gene lists', fmt(seedStudies), `from ${fmt(seedArticles)} articles`),
@@ -574,12 +555,9 @@ function runCoOccurrence() {
   results.append(table.node)
 }
 
-// The one gene a term stands for, or the genes to choose from when it stands for several.
-// A lookup needs a whole name: STRING takes "KIF" for the hair protein TCHH.
 async function geneToLookUp(term) {
   const gene = geneNamed(term)
   if (gene) return { gene, also: gene === term ? '' : term }
-  // A human gene that no NeurOmix list contains can still have partners.
   if ((await interactions(term)).partners.length) return { gene: term }
   const starting = matchSymbols(term, false)
   if (starting.length) return { choices: starting, why: `${term} is the start of ${fmt(starting.length)} gene name${starting.length === 1 ? '' : 's'}, not a full name.` }
@@ -596,7 +574,6 @@ async function fetchInteractions(source, chosen) {
     clear(interactionBox)
     interactionBox.append(el('p', { class: 'form-error' }, message))
   }
-  // Choosing here looks one gene up without disturbing the search box.
   const choose = (why, choices) => say([
     `${why} Choose one: `,
     ...separated(choices.filter((g) => /^[A-Z0-9-]+$/.test(g)).slice(0, CHOICES_SHOWN)

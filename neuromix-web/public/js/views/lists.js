@@ -1,5 +1,3 @@
-// Gene List Analysis: load a NeurOmix list (or paste your own), compare it back
-// against the database, and run Enrichr libraries over it.
 import { store, parseGeneQuery, compareToDatabase, filterStudies, currentSymbol } from '../store.js'
 import { el, clear, fmt, pct, sci, DataTable, toast, debounce, copyText, hoverCard, hideHoverCard, siteLink } from '../ui.js'
 import { barChart } from '../charts.js'
@@ -7,10 +5,6 @@ import { on } from '../bus.js'
 import { enrich } from '../api.js'
 import { openStudy, studyLinkButton, articleLink, directionChip, slug } from './shared.js'
 
-// Sizes come from Enrichr's own datasetStatistics endpoint, so the tooltips state what
-// each library actually contains rather than a number copied from an old paper.
-// "terms" is how many gene sets the library holds, "genes" its total coverage. The link goes
-// to the resource the library was built from, or to its paper where the website is down.
 export const LIBRARIES = [
   {
     group: 'Pathways',
@@ -133,8 +127,6 @@ let results
 let mounted = false
 let activeTool = null
 let visibleStudies = []
-// The study whose genes were last loaded into the box. Comparing that list against the
-// database would otherwise return the study itself as a 100% match at the top.
 let loadedStudy = null
 
 export function mount(root) {
@@ -146,7 +138,6 @@ export function mount(root) {
     class: 'study-picker', id: 'list-study', role: 'listbox', tabindex: '0',
     'aria-label': 'Choose a study to load its gene list',
   })
-  // The preview lives on the body so it is never clipped by the panel around it.
   studyPreview = el('div', { class: 'study-preview', hidden: true })
   document.body.append(studyPreview)
   textarea = el('textarea', { id: 'list-genes', placeholder: 'PSEN1, APP, MAPT, SNCA', rows: 6, spellcheck: 'false' })
@@ -238,7 +229,6 @@ export function mount(root) {
 
 export function onShow() {}
 
-// Genes entered under a name HGNC has retired are in NeurOmix under the current one.
 const underCurrentNames = (genes) => [...new Set(genes.map((g) => currentSymbol(g) ?? g))]
 
 function updateCount() {
@@ -264,7 +254,6 @@ function populateStudies(keyword) {
       class: 'study-option',
       type: 'button',
       role: 'option',
-      // One Tab stop for the whole list: the arrow keys move within it (onPickerKey).
       tabindex: '-1',
       'aria-selected': 'false',
       dataset: { index: i },
@@ -323,7 +312,6 @@ function showPreview(study, row) {
   position(row)
 }
 
-// Sit to the right of the picker where there is room, otherwise below the row.
 function position(row) {
   const rowBox = row.getBoundingClientRect()
   const pickBox = studyPicker.getBoundingClientRect()
@@ -336,8 +324,6 @@ function position(row) {
     left = Math.max(12, Math.min(pickBox.left, window.innerWidth - width - 12))
     top = rowBox.bottom + 8
   }
-  // Clamp at both ends so the panel cannot escape the viewport when the row it is
-  // anchored to has been scrolled past.
   const height = studyPreview.offsetHeight
   top = Math.max(12, Math.min(top, window.innerHeight - height - 12))
 
@@ -412,7 +398,6 @@ function runComparison() {
   const genes = underCurrentNames(entered)
   clearActiveTool()
 
-  // Leave out the source study only while the box still holds exactly its genes.
   const loaded = loadedStudy && new Set(loadedStudy.genes)
   const source = loaded && loaded.size === new Set(genes).size && genes.every((g) => loaded.has(g)) ? loadedStudy : null
   const { rows, topGenes, queried, unmatched, significantCount, compared } = compareToDatabase(genes, { exclude: source })
@@ -450,7 +435,6 @@ function runComparison() {
     })]),
   ]))
 
-  // Above the table, which can be over a thousand rows long.
   if (unmatched.length) {
     results.append(el('div', { class: 'callout', style: 'margin:18px 0' }, [
       el('strong', { text: unmatched.length === 1 ? '1 gene is not in NeurOmix: ' : `${fmt(unmatched.length)} genes are not in NeurOmix: ` }),
@@ -522,7 +506,6 @@ function clearActiveTool() {
   activeTool = null
 }
 
-// What a library is and where to read more, with the full report once Enrichr has made one.
 function aboutLibrary({ label, blurb, page }, shortId) {
   return el('div', { class: 'callout', style: 'margin-bottom:14px' }, [
     el('strong', { text: `${label}. ` }),

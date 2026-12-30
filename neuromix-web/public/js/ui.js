@@ -1,5 +1,3 @@
-// Small DOM toolkit: element helper, sortable table, drawer, toasts, exports.
-
 export function el(tag, props = {}, children = []) {
   const node = document.createElement(tag)
   for (const [key, value] of Object.entries(props)) {
@@ -19,7 +17,6 @@ export function el(tag, props = {}, children = []) {
   return node
 }
 
-/** A link to another website, which opens in its own tab. */
 export const siteLink = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', text })
 
 export const clear = (node) => { while (node.firstChild) node.firstChild.remove() }
@@ -50,10 +47,6 @@ export function toast(message, { error = false, ms = 4200 } = {}) {
   setTimeout(() => node.remove(), ms)
 }
 
-/* ---------- hover card ---------- */
-
-// A single shared panel, reused by every anchor. Native title tooltips cannot wrap,
-// cannot be styled and arrive after a delay, which is no use for a paragraph of text.
 let card = null
 
 export function hideHoverCard() {
@@ -78,7 +71,6 @@ export function hoverCard(anchor, build) {
   return anchor
 }
 
-// Prefer the right of the anchor, fall back to the left, then clamp into view.
 function place(anchor) {
   const a = anchor.getBoundingClientRect()
   const width = Math.min(400, window.innerWidth - 24)
@@ -95,8 +87,6 @@ function place(anchor) {
 }
 
 window.addEventListener('scroll', hideHoverCard, { passive: true })
-
-/* ---------- drawer ---------- */
 
 const drawer = () => document.getElementById('drawer')
 const scrim = () => document.getElementById('drawer-scrim')
@@ -127,8 +117,6 @@ export function initDrawer() {
   })
 }
 
-/* ---------- exports ---------- */
-
 const csvCell = (value) => {
   const s = String(value ?? '')
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
@@ -157,19 +145,10 @@ export async function copyText(text, label = 'Copied to clipboard') {
   }
 }
 
-/* ---------- data table ---------- */
-
-// Every row is on the page, so the scroll bar and the browser's own search cover the whole
-// table. Rows go in a few at a time so a long table does not freeze the page while it is
-// drawn. Beyond ROWS_AT_ONCE the rest waits for a button.
 const CHUNK = 200
 const ROWS_AT_ONCE = 5000
 
 export class DataTable {
-  /**
-   * columns: { key, label, className?, sortable?, align?, sortValue?(row), render?(row), csv?(row), width? }
-   * maxHeight: scroll the table in a box of this height instead of along the page
-   */
   constructor(options) {
     this.opts = {
       searchable: true,
@@ -221,8 +200,6 @@ export class DataTable {
     }
   }
 
-  // Built once. Replacing it with every redraw would take the focus out of the filter box
-  // while someone is still typing in it.
   buildToolbar() {
     const { searchable, exportable, searchPlaceholder, caption, toolbarExtra } = this.opts
     const toolbar = el('div', { class: 'table-toolbar' })
@@ -268,7 +245,6 @@ export class DataTable {
         th.addEventListener('click', () => {
           const dir = sorted && this.sort.dir === 'asc' ? 'desc' : 'asc'
           this.sort = { key: col.key, dir }
-          // Sorted from part way down the page: go to the new first row, not the middle.
           const down = this.node.getBoundingClientRect().top < 0
           this.render()
           if (down) this.node.scrollIntoView({ block: 'start' })
@@ -311,7 +287,6 @@ export class DataTable {
     const wrap = el('div', { class: 'table-wrap' }, [table])
     const foot = el('div', { class: 'table-foot' })
     this.node.append(wrap)
-    // The row count matters where there is a filter, or where some rows are held back.
     if (this.opts.searchable || this.filtered.length > ROWS_AT_ONCE) this.node.append(foot)
     if (this.opts.maxHeight) wrap.style.maxHeight = this.opts.maxHeight
     else this.fit(wrap, table)
@@ -335,8 +310,6 @@ export class DataTable {
     } else foot.append(el('span', { text: count }))
 
     const step = () => {
-      // The bigger the table, the bigger the step: each one makes the browser lay out all
-      // the rows so far again.
       const at = body.childElementCount
       const upTo = Math.min(limit, at + Math.max(CHUNK, at))
       body.append(...rows.slice(at, upTo).map((row) => this.bodyRow(row)))
@@ -345,9 +318,6 @@ export class DataTable {
     step()
   }
 
-  // The headings stay in view below the top bar while the page scrolls. That cannot work for
-  // a table wider than its panel, which needs a sideways scroll bar of its own, so a wide
-  // one scrolls in both directions inside a box as tall as the window.
   fit(wrap, table) {
     const bar = document.querySelector('.topbar')
     const measure = () => {
